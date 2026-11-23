@@ -3,6 +3,7 @@ import {
   AlertCircle,
   BookOpen,
   Calendar,
+  CalendarClock,
   CheckCircle2,
   ExternalLink,
   FilePlus2,
@@ -29,8 +30,9 @@ import type {
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { EmailView } from './EmailView';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { WorkspaceScheduleView } from './WorkspaceScheduleView';
 
-export type WorkspaceSubTab = 'gmail' | 'calendar' | 'docs';
+export type WorkspaceSubTab = 'schedule' | 'gmail' | 'calendar' | 'docs';
 
 interface WorkspaceViewProps {
   subTab: WorkspaceSubTab;
@@ -50,6 +52,10 @@ interface WorkspaceViewProps {
   onConnectGoogle: () => Promise<string | null>;
   onTokenExpired: () => void;
   onAddTask: (task: Omit<ClassworkItem, 'id' | 'createdAt'>) => Promise<void>;
+  onUpdateTaskSchedule: (
+    taskId: string,
+    updates: { dueDate?: string; notes?: string; estimatedMinutes?: number },
+  ) => Promise<void>;
   onSaveModuleFromDoc: (guide: Omit<ModuleGuide, 'id' | 'createdAt'>) => Promise<string>;
   onOpenLibraryModule: (moduleId: string) => void;
 }
@@ -105,6 +111,7 @@ export function WorkspaceView({
   onConnectGoogle,
   onTokenExpired,
   onAddTask,
+  onUpdateTaskSchedule,
   onSaveModuleFromDoc,
   onOpenLibraryModule,
 }: WorkspaceViewProps) {
@@ -502,14 +509,26 @@ export function WorkspaceView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg overflow-x-auto max-w-full">
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('schedule')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                subTab === 'schedule'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5" />
+              Schedule
+            </button>
             <button
               type="button"
               onClick={() => onChangeSubTab('gmail')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 subTab === 'gmail'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Mail className="w-3.5 h-3.5" />
@@ -523,8 +542,8 @@ export function WorkspaceView({
               }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 subTab === 'calendar'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Calendar className="w-3.5 h-3.5" />
@@ -538,8 +557,8 @@ export function WorkspaceView({
               }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 subTab === 'docs'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
@@ -582,6 +601,17 @@ export function WorkspaceView({
             Dismiss
           </button>
         </div>
+      )}
+
+      {subTab === 'schedule' && (
+        <WorkspaceScheduleView
+          googleToken={googleToken}
+          courses={courses}
+          tasks={tasks}
+          onConnectGoogle={onConnectGoogle}
+          onTokenExpired={onTokenExpired}
+          onUpdateTaskSchedule={onUpdateTaskSchedule}
+        />
       )}
 
       {subTab === 'gmail' && (

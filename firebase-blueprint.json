@@ -121,7 +121,7 @@
         },
         "source": {
           "type": "string",
-          "enum": ["Manual", "Zoom Transcript", "Zoom Recording", "Module File", "Gmail", "Smart Note"]
+          "enum": ["Manual", "Zoom Transcript", "Zoom Recording", "Module File", "Gmail", "Smart Note", "Meeting Bot"]
         },
         "notes": {
           "type": "string",
@@ -600,6 +600,23 @@
           "minLength": 0,
           "maxLength": 400
         },
+        "taxonomyFolder": {
+          "type": "string",
+          "enum": [
+            "Work",
+            "School",
+            "Code",
+            "Images",
+            "Receipts",
+            "Passwords",
+            "Links",
+            "Contacts",
+            "Addresses",
+            "Meeting Notes",
+            "Screenshots",
+            "AI Chat"
+          ]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -623,6 +640,214 @@
         "keywords",
         "reminderAt",
         "sourceLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MeetingRecord": {
+      "title": "MeetingRecord",
+      "description": "AI Meeting Assistant & Listener Bot session archive with structured minutes, decisions, open questions, action items, and slide capture metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "courseCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["Google Meet", "Zoom", "Microsoft Teams", "Webex"]
+        },
+        "meetingLink": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "meetingIdCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "sttProvider": {
+          "type": "string",
+          "enum": ["Whisper V3", "Google Speech", "Deepgram"]
+        },
+        "diarizationEnabled": {
+          "type": "boolean"
+        },
+        "autoSlideCapture": {
+          "type": "boolean"
+        },
+        "e2eeVerified": {
+          "type": "boolean"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "executiveOverview": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "keyDecisions": {
+          "type": "array"
+        },
+        "openQuestions": {
+          "type": "array"
+        },
+        "actionItems": {
+          "type": "array"
+        },
+        "slidePreviews": {
+          "type": "array"
+        },
+        "transcriptExcerpt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 12000
+        },
+        "keyConcepts": {
+          "type": "array"
+        },
+        "classQa": {
+          "type": "array"
+        },
+        "teacherChatNotes": {
+          "type": "array"
+        },
+        "mindMap": {
+          "type": "object"
+        },
+        "studyPoster": {
+          "type": "object"
+        },
+        "flashcards": {
+          "type": "array"
+        },
+        "taxonomyFolder": {
+          "type": "string",
+          "enum": [
+            "Work",
+            "School",
+            "Code",
+            "Images",
+            "Receipts",
+            "Passwords",
+            "Links",
+            "Contacts",
+            "Addresses",
+            "Meeting Notes",
+            "Screenshots",
+            "AI Chat"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "platform",
+        "meetingLink",
+        "meetingIdCode",
+        "sttProvider",
+        "diarizationEnabled",
+        "autoSlideCapture",
+        "e2eeVerified",
+        "durationSeconds",
+        "executiveOverview",
+        "keyDecisions",
+        "openQuestions",
+        "actionItems",
+        "slidePreviews",
+        "transcriptExcerpt",
+        "taxonomyFolder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudySet": {
+      "title": "StudySet",
+      "description": "Quizlet-inspired study set with AI-selected optimal study guide, SM-2 spaced repetition flashcards, match game record, and practice test.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "courseCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["Live Dictation", "Recorded Audio", "Handwritten / File", "Typed Notes", "StudyTrack Library"]
+        },
+        "sourceExcerpt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 6000
+        },
+        "optimalGuide": {
+          "type": "object"
+        },
+        "cards": {
+          "type": "array"
+        },
+        "practiceTest": {
+          "type": "array"
+        },
+        "bestMatchSeconds": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "courseCode",
+        "sourceType",
+        "sourceExcerpt",
+        "optimalGuide",
+        "cards",
+        "practiceTest",
         "createdAt",
         "updatedAt"
       ]
@@ -667,7 +892,15 @@
     },
     "/users/{userId}/notes/{noteId}": {
       "schema": { "$ref": "#/entities/SmartNoteCard" },
-      "description": "Zoho Notebook-style smart cards (code snippets, checklists, study notes, and reminders)."
+      "description": "Zoho Notebook-style smart cards (code snippets, checklists, study notes, and reminders) with 12-folder OmniBoard taxonomy support."
+    },
+    "/users/{userId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/MeetingRecord" },
+      "description": "AI Meeting Assistant & Listener Bot structured meeting minutes, decisions, action items, and slide metadata."
+    },
+    "/users/{userId}/studySets/{studySetId}": {
+      "schema": { "$ref": "#/entities/StudySet" },
+      "description": "Quizlet-inspired study sets with optimal study guides, SM-2 spaced repetition flashcard decks, match game high scores, and practice tests."
     }
   }
 }

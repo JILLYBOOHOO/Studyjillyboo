@@ -64,7 +64,14 @@ service cloud.firestore {
     }
 
     function isValidTaskSource(val) {
-      return val in ['Manual', 'Zoom Transcript', 'Zoom Recording', 'Module File', 'Gmail', 'Smart Note'];
+      return val in ['Manual', 'Zoom Transcript', 'Zoom Recording', 'Module File', 'Gmail', 'Smart Note', 'Meeting Bot'];
+    }
+
+    function isValidTaxonomyFolder(val) {
+      return val in [
+        'Work', 'School', 'Code', 'Images', 'Receipts', 'Passwords',
+        'Links', 'Contacts', 'Addresses', 'Meeting Notes', 'Screenshots', 'AI Chat'
+      ];
     }
 
     function isValidClassworkItem(data, userId) {
@@ -243,7 +250,7 @@ service cloud.firestore {
           'ownerId', 'courseCode', 'title', 'cardType', 'colorTag', 'pinned',
           'content', 'codeLanguage', 'codeSettings', 'checklistItems',
           'keywords', 'reminderAt', 'sourceLabel', 'emailSubject', 'flashcardHint',
-          'createdAt', 'updatedAt'
+          'taxonomyFolder', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
@@ -266,6 +273,112 @@ service cloud.firestore {
         && data.sourceLabel is string && data.sourceLabel.size() <= 160
         && (!('emailSubject' in data) || (data.emailSubject is string && data.emailSubject.size() <= 240))
         && (!('flashcardHint' in data) || (data.flashcardHint is string && data.flashcardHint.size() <= 400))
+        && (!('taxonomyFolder' in data) || (data.taxonomyFolder is string && isValidTaxonomyFolder(data.taxonomyFolder)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMeetingRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'platform', 'meetingLink', 'meetingIdCode',
+          'sttProvider', 'diarizationEnabled', 'autoSlideCapture', 'e2eeVerified',
+          'durationSeconds', 'executiveOverview', 'keyDecisions', 'openQuestions',
+          'actionItems', 'slidePreviews', 'transcriptExcerpt', 'taxonomyFolder',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'courseCode', 'teacherName', 'platform', 'meetingLink', 'meetingIdCode',
+          'sttProvider', 'diarizationEnabled', 'autoSlideCapture', 'e2eeVerified',
+          'durationSeconds', 'executiveOverview', 'keyDecisions', 'openQuestions',
+          'actionItems', 'slidePreviews', 'transcriptExcerpt',
+          'keyConcepts', 'classQa', 'teacherChatNotes', 'mindMap', 'studyPoster', 'flashcards',
+          'taxonomyFolder', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && (!('courseCode' in data) || (data.courseCode is string && data.courseCode.size() <= 24))
+        && (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 120))
+        && data.platform in ['Google Meet', 'Zoom', 'Microsoft Teams', 'Webex']
+        && data.meetingLink is string && data.meetingLink.size() <= 500
+        && data.meetingIdCode is string && data.meetingIdCode.size() <= 80
+        && data.sttProvider in ['Whisper V3', 'Google Speech', 'Deepgram']
+        && data.diarizationEnabled is bool
+        && data.autoSlideCapture is bool
+        && data.e2eeVerified is bool
+        && data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 43200
+        && data.executiveOverview is string && data.executiveOverview.size() <= 4000
+        && isBoundedStringList(data.keyDecisions, 25)
+        && isBoundedStringList(data.openQuestions, 25)
+        && isBoundedMapList(data.actionItems, 30)
+        && isBoundedMapList(data.slidePreviews, 30)
+        && data.transcriptExcerpt is string && data.transcriptExcerpt.size() <= 12000
+        && (!('keyConcepts' in data) || isBoundedMapList(data.keyConcepts, 25))
+        && (!('classQa' in data) || isBoundedMapList(data.classQa, 25))
+        && (!('teacherChatNotes' in data) || isBoundedMapList(data.teacherChatNotes, 40))
+        && (!('mindMap' in data) || (
+          data.mindMap is map
+          && data.mindMap.keys().hasAll(['rootTitle', 'rootSummary', 'branches'])
+          && data.mindMap.keys().hasOnly(['rootTitle', 'rootSummary', 'branches'])
+          && data.mindMap.rootTitle is string && data.mindMap.rootTitle.size() <= 200
+          && data.mindMap.rootSummary is string && data.mindMap.rootSummary.size() <= 1000
+          && isBoundedMapList(data.mindMap.branches, 12)
+        ))
+        && (!('studyPoster' in data) || (
+          data.studyPoster is map
+          && data.studyPoster.keys().hasAll(['headline', 'tagline', 'courseLabel', 'bigIdea', 'pillars', 'memoryHooks', 'workedExample', 'homeworkSpotlight'])
+          && data.studyPoster.keys().hasOnly(['headline', 'tagline', 'courseLabel', 'bigIdea', 'pillars', 'memoryHooks', 'workedExample', 'homeworkSpotlight'])
+          && data.studyPoster.headline is string && data.studyPoster.headline.size() <= 200
+          && data.studyPoster.tagline is string && data.studyPoster.tagline.size() <= 300
+          && data.studyPoster.courseLabel is string && data.studyPoster.courseLabel.size() <= 120
+          && data.studyPoster.bigIdea is string && data.studyPoster.bigIdea.size() <= 1500
+          && isBoundedMapList(data.studyPoster.pillars, 8)
+          && isBoundedMapList(data.studyPoster.memoryHooks, 12)
+          && data.studyPoster.workedExample is map
+          && isBoundedStringList(data.studyPoster.homeworkSpotlight, 15)
+        ))
+        && (!('flashcards' in data) || isBoundedMapList(data.flashcards, 30))
+        && data.taxonomyFolder is string && isValidTaxonomyFolder(data.taxonomyFolder)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudySet(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'courseCode', 'sourceType', 'sourceExcerpt',
+          'optimalGuide', 'cards', 'practiceTest', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'courseCode', 'sourceType', 'sourceExcerpt',
+          'optimalGuide', 'cards', 'practiceTest', 'bestMatchSeconds',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && data.sourceType in ['Live Dictation', 'Recorded Audio', 'Handwritten / File', 'Typed Notes', 'StudyTrack Library']
+        && data.sourceExcerpt is string && data.sourceExcerpt.size() <= 6000
+        && data.optimalGuide is map
+        && data.optimalGuide.keys().hasAll([
+          'bestStrategy', 'strategyLabel', 'whyBestForTopic', 'estimatedStudyMinutes',
+          'quickSummary', 'sections', 'commonMistakes', 'memoryShortcuts'
+        ])
+        && data.optimalGuide.keys().hasOnly([
+          'bestStrategy', 'strategyLabel', 'whyBestForTopic', 'estimatedStudyMinutes',
+          'quickSummary', 'sections', 'comparisonTable', 'commonMistakes', 'memoryShortcuts'
+        ])
+        && data.optimalGuide.bestStrategy in ['cornell', 'feynman_visual', 'comparison_matrix', 'step_playbook', 'concept_hierarchy']
+        && data.optimalGuide.strategyLabel is string && data.optimalGuide.strategyLabel.size() >= 1 && data.optimalGuide.strategyLabel.size() <= 120
+        && data.optimalGuide.whyBestForTopic is string && data.optimalGuide.whyBestForTopic.size() >= 1 && data.optimalGuide.whyBestForTopic.size() <= 1000
+        && (data.optimalGuide.estimatedStudyMinutes is int || data.optimalGuide.estimatedStudyMinutes is float)
+        && data.optimalGuide.estimatedStudyMinutes >= 1 && data.optimalGuide.estimatedStudyMinutes <= 240
+        && data.optimalGuide.quickSummary is string && data.optimalGuide.quickSummary.size() >= 1 && data.optimalGuide.quickSummary.size() <= 2000
+        && isBoundedMapList(data.optimalGuide.sections, 15)
+        && (!('comparisonTable' in data.optimalGuide) || isBoundedMapList(data.optimalGuide.comparisonTable, 12))
+        && isBoundedStringList(data.optimalGuide.commonMistakes, 12)
+        && isBoundedStringList(data.optimalGuide.memoryShortcuts, 12)
+        && isBoundedMapList(data.cards, 40)
+        && isBoundedMapList(data.practiceTest, 20)
+        && (!('bestMatchSeconds' in data) || ((data.bestMatchSeconds is int || data.bestMatchSeconds is float) && data.bestMatchSeconds >= 0 && data.bestMatchSeconds <= 3600))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -444,9 +557,49 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'courseCode', 'title', 'cardType', 'colorTag', 'pinned',
             'content', 'codeLanguage', 'codeSettings', 'checklistItems',
-            'keywords', 'reminderAt', 'emailSubject', 'flashcardHint', 'updatedAt'
+            'keywords', 'reminderAt', 'emailSubject', 'flashcardHint',
+            'taxonomyFolder', 'updatedAt'
           ]);
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+      }
+
+      match /meetings/{meetingId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(meetingId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(meetingId)
+          && isValidMeetingRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(meetingId)
+          && isValidMeetingRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['actionItems', 'title', 'courseCode', 'taxonomyFolder', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(meetingId);
+      }
+
+      match /studySets/{studySetId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(studySetId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(studySetId)
+          && isValidStudySet(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(studySetId)
+          && isValidStudySet(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['cards', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['bestMatchSeconds', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['optimalGuide', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['cards', 'bestMatchSeconds', 'optimalGuide', 'title', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(studySetId);
       }
     }
   }

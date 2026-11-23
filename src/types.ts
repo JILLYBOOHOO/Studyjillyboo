@@ -18,7 +18,8 @@ export type ClassworkSource =
   | 'Zoom Recording'
   | 'Module File'
   | 'Gmail'
-  | 'Smart Note';
+  | 'Smart Note'
+  | 'Meeting Bot';
 
 export interface Course {
   id: string;
@@ -361,6 +362,23 @@ export interface SmartNoteChecklistItem {
   done: boolean;
 }
 
+export const TAXONOMY_FOLDERS = [
+  'Work',
+  'School',
+  'Code',
+  'Images',
+  'Receipts',
+  'Passwords',
+  'Links',
+  'Contacts',
+  'Addresses',
+  'Meeting Notes',
+  'Screenshots',
+  'AI Chat',
+] as const;
+
+export type TaxonomyFolder = (typeof TAXONOMY_FOLDERS)[number];
+
 export interface SmartNoteCard {
   id: string;
   courseCode: string;
@@ -377,6 +395,7 @@ export interface SmartNoteCard {
   sourceLabel: string;
   emailSubject?: string;
   flashcardHint?: string;
+  taxonomyFolder?: TaxonomyFolder;
   createdAt: string;
 }
 
@@ -459,4 +478,314 @@ export interface NotebookStudioBundle {
   mindMap: MindMapData;
   flashcards: StudioFlashcard[];
 }
+
+export type MeetingPlatform = 'Google Meet' | 'Zoom' | 'Microsoft Teams' | 'Webex';
+export type MeetingSttProvider = 'Whisper V3' | 'Google Speech' | 'Deepgram';
+
+export interface MeetingCaptionEntry {
+  id: string;
+  timestamp: string;
+  speaker: string;
+  text: string;
+  isDecision?: boolean;
+  isActionItem?: boolean;
+}
+
+export interface MeetingSlideCapture {
+  id: string;
+  timestamp: string;
+  title: string;
+  caption: string;
+  autoTriggered: boolean;
+  /** Session-only data URL preview (never written to Firestore to keep docs well under 1MB) */
+  dataUrl?: string;
+  /** Vision-extracted text, code, and plain-English explanation */
+  extractedText?: string;
+  extractedCode?: string;
+  codeLanguage?: string;
+  plainEnglishExplanation?: string;
+  analyzing?: boolean;
+}
+
+export interface MeetingTeacherChatEntry {
+  id: string;
+  timestamp: string;
+  sender: string;
+  text: string;
+  isTeacher: boolean;
+  extractedCode?: string;
+  codeLanguage?: string;
+  summaryNote?: string;
+  savedToNotes?: boolean;
+}
+
+export interface MeetingConceptCard {
+  term: string;
+  plainEnglish: string;
+  analogy: string;
+  codeOrFormula?: string;
+}
+
+export interface MeetingQaPair {
+  question: string;
+  answer: string;
+}
+
+export interface MeetingStudyPoster {
+  headline: string;
+  tagline: string;
+  courseLabel: string;
+  bigIdea: string;
+  pillars: Array<{
+    title: string;
+    summary: string;
+    keyFormulaOrCode?: string;
+  }>;
+  memoryHooks: Array<{
+    term: string;
+    hook: string;
+  }>;
+  workedExample: {
+    title: string;
+    steps: string[];
+    codeOrMath?: string;
+  };
+  homeworkSpotlight: string[];
+}
+
+export interface MeetingMasteryQuestion {
+  id: string;
+  concept: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  hint: string;
+  plainEnglishExplanation: string;
+  codeOrMath?: string;
+}
+
+export interface MeetingActionItem {
+  id: string;
+  text: string;
+  assignee: string;
+  dueDate: string;
+  completed: boolean;
+  syncedToTasks?: boolean;
+  syncedToJira?: boolean;
+}
+
+export interface MeetingRecord {
+  id: string;
+  title: string;
+  courseCode?: string;
+  teacherName?: string;
+  platform: MeetingPlatform;
+  meetingLink: string;
+  meetingIdCode: string;
+  sttProvider: MeetingSttProvider;
+  diarizationEnabled: boolean;
+  autoSlideCapture: boolean;
+  e2eeVerified: boolean;
+  durationSeconds: number;
+  executiveOverview: string;
+  keyDecisions: string[];
+  openQuestions: string[];
+  actionItems: MeetingActionItem[];
+  slidePreviews: Omit<MeetingSlideCapture, 'dataUrl' | 'analyzing'>[];
+  transcriptExcerpt: string;
+  keyConcepts?: MeetingConceptCard[];
+  classQa?: MeetingQaPair[];
+  teacherChatNotes?: Array<{
+    sender: string;
+    timestamp: string;
+    text: string;
+    extractedCode?: string;
+    codeLanguage?: string;
+  }>;
+  mindMap?: MindMapData;
+  studyPoster?: MeetingStudyPoster;
+  flashcards?: StudioFlashcard[];
+  taxonomyFolder: TaxonomyFolder;
+  createdAt: string;
+}
+
+export interface SmartActionClassification {
+  taxonomyFolder: TaxonomyFolder;
+  confidence: number;
+  summary: string;
+  containsSensitiveSecret: boolean;
+  extractedEntities: Array<{ label: string; value: string }>;
+  suggestedActions: Array<{
+    id:
+      | 'save_to_folder'
+      | 'add_classwork_task'
+      | 'copy_markdown'
+      | 'copy_vcard'
+      | 'open_link'
+      | 'open_map'
+      | 'read_aloud';
+    label: string;
+    description: string;
+  }>;
+  smartCard: Omit<SmartNoteCard, 'id' | 'createdAt'>;
+}
+
+export type DigitalTwinPartShape =
+  | 'core_cube'
+  | 'layered_slab'
+  | 'cylinder_node'
+  | 'sphere_hub'
+  | 'torus_ring'
+  | 'prism_tower'
+  | 'capsule_module'
+  | 'hex_shield';
+
+export interface DigitalTwinPart {
+  id: string;
+  name: string;
+  role: string;
+  layer: string;
+  shape: DigitalTwinPartShape;
+  colorHex: string;
+  accentHex?: string;
+  position: [number, number, number];
+  explodedOffset: [number, number, number];
+  scale: [number, number, number];
+  plainEnglishExplanation: string;
+  realWorldAnalogy: string;
+  formulaOrCode?: string;
+  keyFacts: string[];
+}
+
+export interface DigitalTwinConnection {
+  fromPartId: string;
+  toPartId: string;
+  label: string;
+  colorHex?: string;
+}
+
+export interface DigitalTwinBlueprint {
+  title: string;
+  subtitle: string;
+  domainTag: string;
+  systemOverview: string;
+  assemblyTip: string;
+  parts: DigitalTwinPart[];
+  connections: DigitalTwinConnection[];
+  iterationNote?: string;
+}
+
+export interface VisualDiagramNode {
+  id: string;
+  label: string;
+  sublabel: string;
+  stage: number;
+  accentHex: string;
+}
+
+export interface VisualDiagramEdge {
+  fromId: string;
+  toId: string;
+  label: string;
+}
+
+export interface VisualDiagramBlueprint {
+  headline: string;
+  caption: string;
+  nodes: VisualDiagramNode[];
+  edges: VisualDiagramEdge[];
+}
+
+export interface UniversalVisualizationPack {
+  title: string;
+  courseCode: string;
+  sourceLabel: string;
+  sourceSummary: string;
+  twin3d: DigitalTwinBlueprint;
+  poster: MeetingStudyPoster;
+  diagram: VisualDiagramBlueprint;
+  mindMap: MindMapData;
+}
+
+export type StudyGuideStrategyId =
+  | 'cornell'
+  | 'feynman_visual'
+  | 'comparison_matrix'
+  | 'step_playbook'
+  | 'concept_hierarchy';
+
+export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
+
+export interface StudyGuideSection {
+  heading: string;
+  cueOrKey: string;
+  content: string;
+  exampleOrFormula?: string;
+}
+
+export interface StudyGuideComparisonRow {
+  item: string;
+  keyTrait: string;
+  whenToUse: string;
+}
+
+export interface OptimalStudyGuide {
+  bestStrategy: StudyGuideStrategyId;
+  strategyLabel: string;
+  whyBestForTopic: string;
+  estimatedStudyMinutes: number;
+  quickSummary: string;
+  sections: StudyGuideSection[];
+  comparisonTable?: StudyGuideComparisonRow[];
+  commonMistakes: string[];
+  memoryShortcuts: string[];
+}
+
+export interface SpacedRepetitionCard {
+  id: string;
+  term: string;
+  definition: string;
+  hint: string;
+  exampleOrFormula?: string;
+  easeFactor: number;
+  intervalDays: number;
+  repetitions: number;
+  lapses: number;
+  nextReviewAt: string;
+  lastRating?: SrsRating;
+}
+
+export interface StudySetPracticeQuestion {
+  id: string;
+  kind: 'mcq' | 'true_false' | 'written';
+  prompt: string;
+  options?: string[];
+  correctIndex?: number;
+  correctBoolean?: boolean;
+  expectedAnswer: string;
+  explanation: string;
+}
+
+export type StudySetSourceType =
+  | 'Live Dictation'
+  | 'Recorded Audio'
+  | 'Handwritten / File'
+  | 'Typed Notes'
+  | 'StudyTrack Library';
+
+export interface StudySetRecord {
+  id: string;
+  title: string;
+  courseCode: string;
+  sourceType: StudySetSourceType;
+  sourceExcerpt: string;
+  optimalGuide: OptimalStudyGuide;
+  cards: SpacedRepetitionCard[];
+  practiceTest: StudySetPracticeQuestion[];
+  bestMatchSeconds?: number;
+  createdAt: string;
+}
+
+
+
 

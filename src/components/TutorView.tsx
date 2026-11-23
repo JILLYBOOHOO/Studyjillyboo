@@ -15,27 +15,34 @@ import {
 import { InteractiveQuizPanel } from './InteractiveQuizPanel';
 import { LATEX_SNIPPETS, MathText, containsLatex } from './MathText';
 import { NotebookLMStudioPanel } from './NotebookLMStudioPanel';
+import { QuizletStudyStudio } from './QuizletStudyStudio';
 import type {
   Course,
   EmailMessageSummary,
   InteractiveQuiz,
   LectureAnalysis,
+  MeetingRecord,
   ModuleGuide,
+  OptimalStudyGuide,
   QuizAnswerRecord,
   SmartNoteCard,
+  SpacedRepetitionCard,
+  StudySetRecord,
   TutorCitation,
   TutorMessage,
   TutorMode,
   TutorThread,
 } from '../types';
 
-export type TutorSubTab = 'qa' | 'socratic' | 'quiz' | 'studio';
+export type TutorSubTab = 'studysets' | 'qa' | 'socratic' | 'quiz' | 'studio';
 
 interface TutorViewProps {
   courses: Course[];
   lectures: LectureAnalysis[];
   modules: ModuleGuide[];
   smartNotes: SmartNoteCard[];
+  meetings: MeetingRecord[];
+  studySets: StudySetRecord[];
   emails: EmailMessageSummary[];
   qaThread: TutorThread | null;
   socraticThread: TutorThread | null;
@@ -72,6 +79,18 @@ interface TutorViewProps {
     updates: { answers: QuizAnswerRecord[]; score: number; completed: boolean },
   ) => Promise<void>;
   onDeleteQuiz: (quizId: string) => Promise<void>;
+  onCreateStudySet: (set: Omit<StudySetRecord, 'id' | 'createdAt'>) => Promise<string>;
+  onUpdateStudySet: (
+    studySetId: string,
+    updates: {
+      cards?: SpacedRepetitionCard[];
+      bestMatchSeconds?: number;
+      optimalGuide?: OptimalStudyGuide;
+      title?: string;
+    },
+  ) => Promise<void>;
+  onDeleteStudySet: (studySetId: string) => Promise<void>;
+  onSaveSmartNote: (note: Omit<SmartNoteCard, 'id' | 'createdAt'>) => Promise<string | void>;
   onOpenCitation: (citation: TutorCitation) => void;
 }
 
@@ -80,6 +99,8 @@ export function TutorView({
   lectures,
   modules,
   smartNotes,
+  meetings,
+  studySets,
   emails,
   qaThread,
   socraticThread,
@@ -97,6 +118,10 @@ export function TutorView({
   onCreateQuiz,
   onUpdateQuizProgress,
   onDeleteQuiz,
+  onCreateStudySet,
+  onUpdateStudySet,
+  onDeleteStudySet,
+  onSaveSmartNote,
   onOpenCitation,
 }: TutorViewProps) {
   const [courseFilter, setCourseFilter] = useState('ALL');
@@ -347,14 +372,25 @@ export function TutorView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg overflow-x-auto max-w-full">
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('studysets')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeSubTab === 'studysets'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Study Sets &amp; Voice Notes
+            </button>
             <button
               type="button"
               onClick={() => onChangeSubTab('qa')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 activeSubTab === 'qa'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Ask Chatbot
@@ -364,8 +400,8 @@ export function TutorView({
               onClick={() => onChangeSubTab('socratic')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 activeSubTab === 'socratic'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Mastery Coach (Ask-Back)
@@ -375,8 +411,8 @@ export function TutorView({
               onClick={() => onChangeSubTab('quiz')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 activeSubTab === 'quiz'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Interactive Quizzes
@@ -386,8 +422,8 @@ export function TutorView({
               onClick={() => onChangeSubTab('studio')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 activeSubTab === 'studio'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               NotebookLM Studio
@@ -395,6 +431,23 @@ export function TutorView({
           </div>
         </div>
       </div>
+
+      {/* TAB 0: Quizlet-Inspired Study Sets, Spaced Repetition & Live Voice Typing */}
+      {activeSubTab === 'studysets' && (
+        <QuizletStudyStudio
+          courses={courses}
+          lectures={lectures}
+          modules={modules}
+          smartNotes={smartNotes}
+          meetings={meetings}
+          studySets={studySets}
+          onCreateStudySet={onCreateStudySet}
+          onUpdateStudySet={onUpdateStudySet}
+          onDeleteStudySet={onDeleteStudySet}
+          onSaveSmartNote={onSaveSmartNote}
+          onCoachConcept={handleLaunchCoachFromQuiz}
+        />
+      )}
 
       {/* TAB 1: Multi-Source Q&A Chatbot */}
       {activeSubTab === 'qa' && (

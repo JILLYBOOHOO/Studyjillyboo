@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
@@ -6,11 +7,22 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --theme-neon-1: #22d3ee;
+  --theme-neon-2: #a855f7;
+  --theme-neon-1-rgb: 34, 211, 238;
+  --theme-neon-2-rgb: 168, 85, 247;
+  --theme-glass-blur: 16px;
+  --theme-glass-opacity: 0.76;
+  --theme-solid-bg: #050814;
+}
+
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
+    background-color: transparent;
     color: #0f172a;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, h4 {
@@ -96,7 +108,7 @@
   select:focus-visible,
   textarea:focus-visible,
   [tabindex]:focus-visible {
-    outline: 3px solid #1d4ed8;
+    outline: 3px solid var(--theme-neon-1, #1d4ed8);
     outline-offset: 2px;
   }
 }
@@ -126,45 +138,121 @@ html.wcag-large-text {
   font-size: 112.5%;
 }
 
-/* Sci-Fi Cosmic Theme (Light & Dark Modes) */
-html.scifi-theme body {
-  background-image:
-    radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.12), transparent 36%),
-    radial-gradient(circle at 88% 10%, rgba(99, 102, 241, 0.11), transparent 34%);
-  background-attachment: fixed;
+/* ============================================================
+   DYNAMIC FUTURISTIC ANIMATIONS & BACKGROUND LAYERS
+   ============================================================ */
+
+@keyframes auroraShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
 }
 
-html.scifi-theme.dark body {
-  background-color: #050a18;
-  color: #e2e8f0;
+@keyframes holoSweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.theme-animated-gradient {
+  background-size: 240% 240%;
+  animation: auroraShift 16s ease-in-out infinite;
+}
+
+.theme-cyber-grid {
   background-image:
-    radial-gradient(circle at 15% 0%, rgba(14, 165, 233, 0.18), transparent 40%),
-    radial-gradient(circle at 85% 15%, rgba(139, 92, 246, 0.16), transparent 38%),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.25) 1px, transparent 1px),
-    linear-gradient(to right, rgba(15, 23, 42, 0.25) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    linear-gradient(to bottom, rgba(var(--theme-neon-1-rgb), 0.08) 1px, transparent 1px),
+    linear-gradient(to right, rgba(var(--theme-neon-1-rgb), 0.08) 1px, transparent 1px);
+  background-size: 42px 42px;
+}
+
+/* Sci-Fi Cosmic Theme Base Adaptation */
+html.dark body {
+  color: #e2e8f0;
 }
 
 html.scifi-theme .scifi-card-glow {
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.14), 0 12px 30px -16px rgba(14, 165, 233, 0.35);
+  box-shadow:
+    0 0 0 1px rgba(var(--theme-neon-1-rgb), 0.22),
+    0 14px 36px -16px rgba(var(--theme-neon-1-rgb), 0.42);
+}
+
+/* Surface Style Propagation across the App */
+html.scifi-theme.dark main .bg-white {
+  background-color: rgba(15, 23, 42, var(--theme-glass-opacity, 0.76));
+  backdrop-filter: blur(var(--theme-glass-blur, 16px)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--theme-glass-blur, 16px)) saturate(145%);
+  border-color: rgba(var(--theme-neon-1-rgb), 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 34px -18px rgba(var(--theme-neon-1-rgb), 0.34);
+}
+
+html.scifi-theme:not(.dark) main .bg-white {
+  background-color: rgba(255, 255, 255, var(--theme-glass-opacity, 0.84));
+  backdrop-filter: blur(var(--theme-glass-blur, 14px)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--theme-glass-blur, 14px)) saturate(135%);
+}
+
+html.scifi-theme[data-surface-style="neumorphic"].dark main .bg-white {
+  background-color: rgba(13, 21, 39, 0.94);
+  backdrop-filter: none;
+  border-color: rgba(var(--theme-neon-1-rgb), 0.16);
+  box-shadow:
+    9px 9px 22px rgba(2, 6, 23, 0.82),
+    -6px -6px 16px rgba(30, 41, 59, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+html.scifi-theme[data-surface-style="neumorphic"]:not(.dark) main .bg-white {
+  background-color: #f1f5fb;
+  backdrop-filter: none;
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow:
+    8px 8px 18px rgba(148, 163, 184, 0.28),
+    -6px -6px 16px rgba(255, 255, 255, 0.95);
+}
+
+html.scifi-theme[data-surface-style="hybrid"].dark main .bg-white {
+  background-color: rgba(13, 21, 40, var(--theme-glass-opacity, 0.78));
+  backdrop-filter: blur(var(--theme-glass-blur, 16px)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--theme-glass-blur, 16px)) saturate(150%);
+  border-color: rgba(var(--theme-neon-1-rgb), 0.24);
+  box-shadow:
+    8px 8px 24px rgba(2, 6, 23, 0.72),
+    -4px -4px 14px rgba(30, 41, 59, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* Dark Mode Surface & WCAG AA Contrast Adaptation */
-html.dark body {
-  background-color: #060b19;
-  color: #e2e8f0;
-}
-
 html.dark .bg-white {
   background-color: #0f172a;
 }
 
 html.dark .bg-slate-50 {
-  background-color: #0b1222;
+  background-color: rgba(11, 18, 34, 0.84);
 }
 
 html.dark .bg-slate-100 {
-  background-color: #1e293b;
+  background-color: rgba(30, 41, 59, 0.88);
 }
 
 html.dark .text-slate-900 {
@@ -188,23 +276,23 @@ html.dark .text-slate-500 {
 }
 
 html.dark .border-slate-200 {
-  border-color: #1e293b;
+  border-color: rgba(51, 65, 85, 0.7);
 }
 
 html.dark .border-slate-300 {
-  border-color: #334155;
+  border-color: rgba(71, 85, 105, 0.85);
 }
 
 html.dark .border-slate-100 {
-  border-color: #1e293b;
+  border-color: rgba(30, 41, 59, 0.85);
 }
 
 html.dark .hover\:bg-slate-50:hover {
-  background-color: #162033;
+  background-color: rgba(22, 32, 51, 0.9);
 }
 
 html.dark .hover\:bg-slate-100:hover {
-  background-color: #1e293b;
+  background-color: rgba(30, 41, 59, 0.95);
 }
 
 html.dark .hover\:text-slate-900:hover {
@@ -212,7 +300,7 @@ html.dark .hover\:text-slate-900:hover {
 }
 
 html.dark .bg-blue-50 {
-  background-color: rgba(30, 58, 138, 0.32);
+  background-color: rgba(30, 58, 138, 0.34);
 }
 
 html.dark .text-blue-800,
@@ -221,11 +309,11 @@ html.dark .text-blue-700 {
 }
 
 html.dark .border-blue-200 {
-  border-color: rgba(56, 189, 248, 0.35);
+  border-color: rgba(var(--theme-neon-1-rgb), 0.38);
 }
 
 html.dark .bg-emerald-50 {
-  background-color: rgba(6, 78, 59, 0.35);
+  background-color: rgba(6, 78, 59, 0.38);
 }
 
 html.dark .text-emerald-800,
@@ -234,11 +322,11 @@ html.dark .text-emerald-900 {
 }
 
 html.dark .border-emerald-200 {
-  border-color: rgba(16, 185, 129, 0.35);
+  border-color: rgba(16, 185, 129, 0.38);
 }
 
 html.dark .bg-amber-50 {
-  background-color: rgba(120, 53, 15, 0.32);
+  background-color: rgba(120, 53, 15, 0.36);
 }
 
 html.dark .text-amber-900,
@@ -247,11 +335,11 @@ html.dark .text-amber-800 {
 }
 
 html.dark .border-amber-200 {
-  border-color: rgba(245, 158, 11, 0.35);
+  border-color: rgba(245, 158, 11, 0.4);
 }
 
 html.dark .bg-red-50 {
-  background-color: rgba(127, 29, 29, 0.35);
+  background-color: rgba(127, 29, 29, 0.38);
 }
 
 html.dark .text-red-800 {
@@ -259,12 +347,12 @@ html.dark .text-red-800 {
 }
 
 html.dark .border-red-200 {
-  border-color: rgba(248, 113, 113, 0.35);
+  border-color: rgba(248, 113, 113, 0.38);
 }
 
 html.dark .bg-indigo-50\/50,
 html.dark .bg-indigo-50 {
-  background-color: rgba(49, 46, 129, 0.34);
+  background-color: rgba(49, 46, 129, 0.36);
 }
 
 html.dark .text-indigo-900 {
@@ -272,7 +360,7 @@ html.dark .text-indigo-900 {
 }
 
 html.dark .border-indigo-200 {
-  border-color: rgba(129, 140, 248, 0.35);
+  border-color: rgba(var(--theme-neon-2-rgb), 0.4);
 }
 
 html.dark input,
@@ -285,74 +373,106 @@ html.dark textarea {
    NEON GRADIENTS, GLASSMORPHISM, NEOMORPHISM & METALLIC GOLD
    ============================================================ */
 
-/* Neon Gradient Text & Hairline Accents (WCAG-safe readable contrast) */
 .neon-gradient-text {
-  background: linear-gradient(95deg, #0284c7 0%, #6366f1 52%, #b45309 100%);
+  background: linear-gradient(95deg, var(--theme-neon-1) 0%, var(--theme-neon-2) 56%, #d97706 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 html.dark .neon-gradient-text {
-  background: linear-gradient(95deg, #22d3ee 0%, #a855f7 52%, #fbbf24 100%);
+  background: linear-gradient(95deg, var(--theme-neon-1) 0%, var(--theme-neon-2) 54%, #fbbf24 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .neon-gradient-bar {
-  background: linear-gradient(90deg, #06b6d4 0%, #6366f1 45%, #d946ef 72%, #f59e0b 100%);
+  background: linear-gradient(
+    90deg,
+    var(--theme-neon-1) 0%,
+    var(--theme-neon-2) 50%,
+    #f59e0b 100%
+  );
+  background-size: 200% 100%;
+  animation: auroraShift 9s linear infinite;
 }
 
 /* Glassmorphism Surfaces (Never placed over WebGL canvases) */
 .glass-surface {
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  border: 1px solid rgba(14, 165, 233, 0.25);
-  box-shadow: 0 10px 30px -15px rgba(14, 165, 233, 0.28);
+  background: rgba(255, 255, 255, var(--theme-glass-opacity, 0.8));
+  backdrop-filter: blur(var(--theme-glass-blur, 16px)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--theme-glass-blur, 16px)) saturate(145%);
+  border: 1px solid rgba(var(--theme-neon-1-rgb), 0.25);
+  box-shadow: 0 10px 30px -15px rgba(var(--theme-neon-1-rgb), 0.28);
 }
 
 html.dark .glass-surface {
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(56, 189, 248, 0.26);
+  background: rgba(11, 18, 36, var(--theme-glass-opacity, 0.74));
+  border: 1px solid rgba(var(--theme-neon-1-rgb), 0.28);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 14px 36px -16px rgba(34, 211, 238, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 16px 38px -18px rgba(var(--theme-neon-1-rgb), 0.36);
+}
+
+/* Holographic Sweep Utility */
+.holo-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.holo-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(var(--theme-neon-1-rgb), 0.14) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  transform: translateX(-140%) skewX(-18deg);
+  transition: opacity 0.25s ease;
+}
+
+.holo-shimmer:hover::after {
+  animation: holoSweep 0.9s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Neomorphism Extruded Surfaces & Tactile Buttons */
 .neu-surface {
   background: #eff4fb;
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.88);
   box-shadow:
     8px 8px 18px rgba(148, 163, 184, 0.28),
-    -6px -6px 16px rgba(255, 255, 255, 0.92);
+    -6px -6px 16px rgba(255, 255, 255, 0.94);
 }
 
 html.dark .neu-surface {
   background: #0d1528;
-  border: 1px solid rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(var(--theme-neon-1-rgb), 0.18);
   box-shadow:
-    8px 8px 20px rgba(2, 6, 23, 0.78),
-    -5px -5px 14px rgba(30, 41, 59, 0.45);
+    8px 8px 22px rgba(2, 6, 23, 0.82),
+    -5px -5px 15px rgba(30, 41, 59, 0.45);
 }
 
 .neu-btn {
   box-shadow:
     4px 4px 10px rgba(148, 163, 184, 0.26),
     -3px -3px 8px rgba(255, 255, 255, 0.85);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.16s ease;
 }
 
 .neu-btn:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.985);
 }
 
 html.dark .neu-btn {
   box-shadow:
-    4px 4px 10px rgba(2, 6, 23, 0.72),
-    -3px -3px 8px rgba(51, 65, 85, 0.28);
+    4px 4px 12px rgba(2, 6, 23, 0.78),
+    -3px -3px 8px rgba(51, 65, 85, 0.32);
 }
 
 /* Metallic Gold Foil Accents (WCAG AAA dark text on gold foil badges) */
@@ -360,14 +480,23 @@ html.dark .neu-btn {
   background: linear-gradient(135deg, #c59b27 0%, #f6e29c 36%, #d4af37 64%, #fff1a8 84%, #a67c00 100%);
   color: #0f172a;
   border: 1px solid rgba(251, 191, 36, 0.85);
-  box-shadow: 0 2px 10px rgba(212, 175, 55, 0.35);
+  box-shadow: 0 2px 12px rgba(212, 175, 55, 0.38);
 }
 
-.gold-border {
-  border: 1px solid rgba(212, 175, 55, 0.48);
+.gold-border,
+.neon-gold-border {
+  border: 1px solid rgba(var(--theme-neon-1-rgb), 0.3);
   box-shadow:
-    inset 0 1px 0 rgba(251, 191, 36, 0.28),
-    0 10px 28px -14px rgba(212, 175, 55, 0.32);
+    inset 0 1px 0 rgba(251, 191, 36, 0.24),
+    0 12px 30px -16px rgba(var(--theme-neon-1-rgb), 0.32);
+}
+
+html[data-gold-accents="on"] .gold-border,
+html[data-gold-accents="on"] .neon-gold-border {
+  border-color: rgba(212, 175, 55, 0.46);
+  box-shadow:
+    inset 0 1px 0 rgba(251, 191, 36, 0.32),
+    0 12px 30px -16px rgba(212, 175, 55, 0.34);
 }
 
 .gold-text {
@@ -408,5 +537,172 @@ html.dark .gold-text {
   }
 }
 
+/* ============================================================
+   COMPACT CYBER HUD CHAMFERED KPI CARDS (REFERENCE SCREENSHOT)
+   ============================================================ */
+.hud-chamfer-card {
+  position: relative;
+  border-radius: 16px;
+  clip-path: polygon(
+    12px 0%,
+    100% 0%,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0% 100%,
+    0% 12px
+  );
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;
+}
+
+.hud-chamfer-card:hover {
+  transform: translateY(-2px);
+}
+
+.hud-chamfer-cyan {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(236, 254, 255, 0.92));
+  border: 1.5px solid rgba(6, 182, 212, 0.55);
+  box-shadow: 0 10px 26px -14px rgba(34, 211, 238, 0.55);
+}
+
+html.dark .hud-chamfer-cyan {
+  background: linear-gradient(145deg, rgba(10, 20, 38, 0.92), rgba(7, 29, 46, 0.88));
+  border: 1.5px solid rgba(34, 211, 238, 0.72);
+  box-shadow:
+    inset 0 0 22px rgba(34, 211, 238, 0.1),
+    0 12px 30px -14px rgba(34, 211, 238, 0.55);
+}
+
+.hud-chamfer-rose {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(255, 241, 242, 0.92));
+  border: 1.5px solid rgba(244, 63, 94, 0.52);
+  box-shadow: 0 10px 26px -14px rgba(244, 63, 94, 0.45);
+}
+
+html.dark .hud-chamfer-rose {
+  background: linear-gradient(145deg, rgba(20, 14, 34, 0.92), rgba(38, 12, 28, 0.88));
+  border: 1.5px solid rgba(251, 113, 133, 0.72);
+  box-shadow:
+    inset 0 0 22px rgba(244, 63, 94, 0.1),
+    0 12px 30px -14px rgba(244, 63, 94, 0.5);
+}
+
+.hud-chamfer-emerald {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(236, 253, 245, 0.92));
+  border: 1.5px solid rgba(16, 185, 129, 0.55);
+  box-shadow: 0 10px 26px -14px rgba(16, 185, 129, 0.45);
+}
+
+html.dark .hud-chamfer-emerald {
+  background: linear-gradient(145deg, rgba(8, 24, 28, 0.92), rgba(9, 36, 24, 0.88));
+  border: 1.5px solid rgba(52, 211, 153, 0.72);
+  box-shadow:
+    inset 0 0 22px rgba(16, 185, 129, 0.1),
+    0 12px 30px -14px rgba(16, 185, 129, 0.5);
+}
+
+.hud-chamfer-lime {
+  background: linear-gradient(145deg, rgba(254, 252, 232, 0.96), rgba(236, 252, 203, 0.96));
+  border: 1.5px solid rgba(132, 204, 22, 0.72);
+  box-shadow: 0 10px 26px -14px rgba(132, 204, 22, 0.52);
+}
+
+html.dark .hud-chamfer-lime {
+  background: linear-gradient(145deg, rgba(24, 34, 12, 0.92), rgba(38, 56, 10, 0.88));
+  border: 1.5px solid rgba(163, 230, 53, 0.78);
+  box-shadow:
+    inset 0 0 24px rgba(163, 230, 53, 0.14),
+    0 12px 30px -14px rgba(163, 230, 53, 0.55);
+}
+
+/* ============================================================
+   ELECTRIC BLUE FONT, NOTEBOOK STATIONERY & CYBER MONO THEMES
+   ============================================================ */
+html[data-font-theme="electric_blue"] {
+  --font-display: "Orbitron", "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+html[data-font-theme="electric_blue"] h1,
+html[data-font-theme="electric_blue"] h2,
+html[data-font-theme="electric_blue"] h3 {
+  font-family: "Orbitron", system-ui, sans-serif;
+  letter-spacing: 0.03em;
+  color: #0077ff;
+  text-shadow: 0 0 12px rgba(0, 119, 255, 0.22);
+}
+
+html.dark[data-font-theme="electric_blue"] h1,
+html.dark[data-font-theme="electric_blue"] h2,
+html.dark[data-font-theme="electric_blue"] h3 {
+  color: #00e5ff;
+  text-shadow:
+    0 0 14px rgba(0, 229, 255, 0.62),
+    0 0 28px rgba(37, 99, 235, 0.35);
+}
+
+html[data-font-theme="electric_blue"] header button,
+html[data-font-theme="electric_blue"] nav button {
+  font-family: "Orbitron", system-ui, sans-serif;
+  letter-spacing: 0.025em;
+}
+
+html[data-font-theme="notebook_hand"] {
+  --font-display: "Caveat", "Plus Jakarta Sans", cursive;
+  --font-sans: "Courier Prime", "DM Sans", monospace;
+}
+
+html[data-font-theme="notebook_hand"] h1,
+html[data-font-theme="notebook_hand"] h2 {
+  font-family: "Caveat", cursive;
+  letter-spacing: 0.01em;
+}
+
+html[data-font-theme="cyber_mono"] {
+  --font-display: "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: "JetBrains Mono", ui-monospace, monospace;
+}
+
+/* Classic Lined Spiral Notebook Paper Backdrop */
+.notebook-paper-bg {
+  background-color: #fffdf7;
+  background-image:
+    linear-gradient(90deg, transparent 46px, rgba(239, 68, 68, 0.55) 46px, rgba(239, 68, 68, 0.55) 48px, transparent 48px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      rgba(59, 130, 246, 0.24) 27px,
+      rgba(59, 130, 246, 0.24) 28px
+    );
+}
+
+html.dark .notebook-paper-bg {
+  background-color: #0b1322;
+  background-image:
+    linear-gradient(90deg, transparent 46px, rgba(244, 63, 94, 0.42) 46px, rgba(244, 63, 94, 0.42) 48px, transparent 48px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      rgba(56, 189, 248, 0.16) 27px,
+      rgba(56, 189, 248, 0.16) 28px
+    );
+}
+
+/* ============================================================
+   2G / HOTSPOT / POOR INTERNET LOW-DATA LITE MODE
+   ============================================================ */
+html.low-data-mode *,
+html.low-data-mode *::before,
+html.low-data-mode *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.05s !important;
+}
+
+html.low-data-mode .glass-surface,
+html.low-data-mode main .bg-white {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 
 

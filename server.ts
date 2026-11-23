@@ -1,8 +1,11 @@
 import 'dotenv/config';
 import express from 'express';
 import type { Request, Response } from 'express';
+import helmet from 'helmet';
 import fs from 'fs';
 import path from 'path';
+import dns from 'dns/promises';
+import net from 'net';
 import multer from 'multer';
 import { GoogleGenAI, Type, createPartFromUri } from '@google/genai';
 import { buildChromeExtensionZip } from './server/extensionBundle.ts';
@@ -25,6 +28,23 @@ const ROOT_DIR = process.cwd();
 const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+// Helmet security headers tuned for iframe preview, Firebase Auth popups, WebGL & sandboxed code previews
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    frameguard: false,
+    crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    hsts: {
+      maxAge: 15552000,
+      includeSubDomains: true,
+    },
+  }),
+);
+app.disable('x-powered-by');
 
 app.use((req: Request, res: Response, next) => {
   if (
@@ -1847,7 +1867,7 @@ app.get('/api/calendar/events', async (req: Request, res: Response) => {
     const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
     url.searchParams.set('singleEvents', 'true');
     url.searchParams.set('orderBy', 'startTime');
-    url.searchParams.set('maxResults', '40');
+    url.searchParams.set('maxResults', '100');
     url.searchParams.set('timeMin', timeMin);
     url.searchParams.set('timeMax', timeMax);
 
@@ -1934,6 +1954,31 @@ app.post('/api/calendar/events', async (req: Request, res: Response) => {
         ...(location ? { location } : {}),
       };
 
+      const wantsDayBefore = item.reminderDayBefore !== false;
+      const customMinutes = Array.isArray(item.reminderMinutes)
+        ? (item.reminderMinutes as unknown[])
+            .map((m) => Number(m))
+            .filter((m) => Number.isFinite(m) && m >= 0 && m <= 40320)
+        : null;
+
+      if (customMinutes && customMinutes.length > 0) {
+        bodyPayload.reminders = {
+          useDefault: false,
+          overrides: customMinutes.slice(0, 5).flatMap((minutes) => [
+            { method: 'popup', minutes },
+          ]),
+        };
+      } else if (wantsDayBefore) {
+        bodyPayload.reminders = {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: 1440 },
+            { method: 'email', minutes: 1440 },
+            { method: 'popup', minutes: 60 },
+          ],
+        };
+      }
+
       if (startTime && endTime) {
         bodyPayload.start = { dateTime: startTime, timeZone: 'America/Jamaica' };
         bodyPayload.end = { dateTime: endTime, timeZone: 'America/Jamaica' };
@@ -1985,6 +2030,89 @@ app.post('/api/calendar/events', async (req: Request, res: Response) => {
     res.json({ created });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create Calendar events.' });
+  }
+});
+
+app.patch('/api/calendar/events/:eventId', async (req: Request, res: Response) => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Missing Google Calendar authorization token.' });
+      return;
+    }
+
+    const eventId = encodeURIComponent(String(req.params.eventId || '').trim());
+    if (!eventId) {
+      res.status(400).json({ error: 'Event ID is required.' });
+      return;
+    }
+
+    const startDateTime = String(req.body.startDateTime || '').trim();
+    const endDateTime = String(req.body.endDateTime || '').trim();
+    const summary = typeof req.body.summary === 'string' ? req.body.summary.trim() : undefined;
+    const description = typeof req.body.description === 'string' ? req.body.description.trim() : undefined;
+
+    if (!startDateTime || !endDateTime) {
+      res.status(400).json({ error: 'startDateTime and endDateTime are required to reschedule.' });
+      return;
+    }
+
+    const patchBody: Record<string, unknown> = {
+      start: { dateTime: startDateTime, timeZone: 'America/Jamaica' },
+      end: { dateTime: endDateTime, timeZone: 'America/Jamaica' },
+      ...(summary ? { summary } : {}),
+      ...(description !== undefined ? { description } : {}),
+    };
+
+    const resp = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(patchBody),
+      },
+    );
+
+    if (resp.status === 401 || resp.status === 403) {
+      res.status(resp.status).json({
+        error: 'Google Calendar write permission expired or missing. Please re-authorize Google Workspace.',
+      });
+      return;
+    }
+
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      res.status(resp.status).json({ error: `Failed to reschedule calendar event: ${errBody}` });
+      return;
+    }
+
+    const ev = (await resp.json()) as {
+      id: string;
+      summary?: string;
+      description?: string;
+      location?: string;
+      htmlLink?: string;
+      start?: { dateTime?: string; date?: string };
+      end?: { dateTime?: string; date?: string };
+    };
+
+    res.json({
+      event: {
+        id: ev.id,
+        summary: ev.summary || '(Untitled Event)',
+        description: ev.description || '',
+        location: ev.location || '',
+        htmlLink: ev.htmlLink || '',
+        start: ev.start?.dateTime || ev.start?.date || '',
+        end: ev.end?.dateTime || ev.end?.date || '',
+        isAllDay: Boolean(ev.start?.date && !ev.start?.dateTime),
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to reschedule Calendar event.' });
   }
 });
 
@@ -4352,6 +4480,1442 @@ app.post('/api/tts/speak', async (req: Request, res: Response) => {
   }
 });
 
+const OMNI_TAXONOMY_FOLDERS = [
+  'Work',
+  'School',
+  'Code',
+  'Images',
+  'Receipts',
+  'Passwords',
+  'Links',
+  'Contacts',
+  'Addresses',
+  'Meeting Notes',
+  'Screenshots',
+  'AI Chat',
+] as const;
+
+// AI Meeting Assistant: Real-Time "What did they just say?" Live HUD Query
+app.post('/api/meetings/live-ask', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const question = String(req.body.question || '').trim().slice(0, 1000);
+    const platform = String(req.body.platform || 'Google Meet').trim().slice(0, 60);
+    const meetingTitle = String(req.body.meetingTitle || 'Live Meeting').trim().slice(0, 200);
+    const captions = Array.isArray(req.body.captions) ? req.body.captions.slice(-80) : [];
+    const slideNotes = Array.isArray(req.body.slideNotes) ? req.body.slideNotes.slice(-20) : [];
+
+    if (!question) {
+      res.status(400).json({ error: 'Ask a live question about the meeting.' });
+      return;
+    }
+
+    const transcriptBlock = captions
+      .map(
+        (c: Record<string, unknown>) =>
+          `[${String(c.timestamp || '00:00')}] ${String(c.speaker || 'Speaker')}: ${String(c.text || '').slice(0, 500)}`,
+      )
+      .join('\n');
+
+    const slidesBlock = slideNotes
+      .map(
+        (s: Record<string, unknown>) =>
+          `[${String(s.timestamp || '00:00')}] ${String(s.title || 'Slide')}: ${String(s.caption || '').slice(0, 300)}`,
+      )
+      .join('\n');
+
+    const liveAskSchema = {
+      type: Type.OBJECT,
+      properties: {
+        answer: {
+          type: Type.STRING,
+          description: 'Direct, concise real-time answer to the live call question.',
+        },
+        keyDecisions: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Decisions relevant to the question or made recently.',
+        },
+        urgentDeadlines: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Deadlines, dates, or deliverables mentioned in the transcript.',
+        },
+        relevantQuotes: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Short speaker-attributed snippets backing up the answer.',
+        },
+      },
+      required: ['answer', 'keyDecisions', 'urgentDeadlines', 'relevantQuotes'],
+    };
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `Meeting: ${meetingTitle} (${platform})\n\nLive Captions:\n${transcriptBlock || '(No captions captured yet.)'}\n\nCaptured Slides:\n${slidesBlock || '(No slides captured yet.)'}\n\nLive User Question: ${question}`,
+      config: {
+        systemInstruction:
+          'You are a real-time AI Meeting Assistant HUD embedded inside a live call. Answer "What did they just say?" and live decision/deadline questions with crisp, accurate precision based strictly on the provided captions and slides. If the transcript does not mention something yet, state that clearly.',
+        responseMimeType: 'application/json',
+        responseSchema: liveAskSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? '{}');
+    res.json({
+      answer: String(parsed.answer || 'No matching details were captured in the live transcript yet.'),
+      keyDecisions: Array.isArray(parsed.keyDecisions) ? parsed.keyDecisions.map(String).slice(0, 8) : [],
+      urgentDeadlines: Array.isArray(parsed.urgentDeadlines) ? parsed.urgentDeadlines.map(String).slice(0, 8) : [],
+      relevantQuotes: Array.isArray(parsed.relevantQuotes) ? parsed.relevantQuotes.map(String).slice(0, 5) : [],
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// AI Meeting Assistant: Transcribe Audio Chunk / Upload with Speaker Diarization & Decision/Action Badges
+app.post('/api/meetings/transcribe-audio', upload.single('audio'), async (req: Request, res: Response) => {
+  const uploaded = req.file;
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+    if (!uploaded) {
+      res.status(400).json({ error: 'Attach a meeting audio recording to transcribe.' });
+      return;
+    }
+
+    const sttProvider = String(req.body.sttProvider || 'Whisper V3').trim().slice(0, 40);
+    const diarizationEnabled = String(req.body.diarizationEnabled ?? 'true') !== 'false';
+    const teacherName = String(req.body.teacherName || '').trim().slice(0, 80);
+    const accentBridge = String(req.body.accentBridge ?? 'true') !== 'false';
+    const courseCode = String(req.body.courseCode || '').trim().slice(0, 24);
+    const rawBuf = fs.readFileSync(uploaded.path);
+    if (rawBuf.length > 18 * 1024 * 1024) {
+      res.status(413).json({ error: 'Meeting audio chunk must be 18 MB or smaller.' });
+      return;
+    }
+    const mimeType = uploaded.mimetype && uploaded.mimetype.startsWith('audio/')
+      ? uploaded.mimetype
+      : 'audio/webm';
+
+    const captionSchema = {
+      type: Type.OBJECT,
+      properties: {
+        segments: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              timestamp: { type: Type.STRING },
+              speaker: { type: Type.STRING },
+              text: { type: Type.STRING },
+              isDecision: { type: Type.BOOLEAN },
+              isActionItem: { type: Type.BOOLEAN },
+            },
+            required: ['timestamp', 'speaker', 'text', 'isDecision', 'isActionItem'],
+          },
+        },
+      },
+      required: ['segments'],
+    };
+
+    const accentHint = accentBridge
+      ? ` The lecturer${teacherName ? ` (${teacherName})` : ''} may speak with a fast-paced Indian / South Asian English accent teaching STEM subjects (${courseCode || 'Python, Discrete Math, AI, Statistics'}). Carefully preserve technical terms (e.g., tuple, boolean, recursion, modulo, bijection, predicate, dictionary, NumPy, Pandas, matrix, lambda, indentation) in clear standard English without phonetic typos.`
+      : '';
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              data: rawBuf.toString('base64'),
+              mimeType,
+            },
+          },
+          {
+            text: `Transcribe this meeting audio accurately using ${sttProvider}-grade punctuation and formatting.${accentHint} ${
+              diarizationEnabled
+                ? `Enable speaker diarization: separate distinct speakers as ${teacherName ? `"${teacherName} (Teacher)"` : '"Teacher"'} and "Student" or by name if spoken.`
+                : 'Label all turns as "Meeting Audio".'
+            } Flag isDecision=true when a key concept rule or group decision is stated, and isActionItem=true when homework, a task, or a deadline is assigned.`,
+          },
+        ],
+      },
+      config: {
+        systemInstruction:
+          'You are a high-accuracy classroom & meeting transcription and accent-bridging engine. Return clean, crystal-clear standard English speaker-identified caption segments with timestamps (MM:SS) and boolean tags for key decisions and action/homework items.',
+        responseMimeType: 'application/json',
+        responseSchema: captionSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? '{}');
+    const segments = Array.isArray(parsed.segments)
+      ? parsed.segments.slice(0, 50).map((seg: Record<string, unknown>, idx: number) => ({
+          id: `cap_${Date.now()}_${idx}`,
+          timestamp: String(seg.timestamp || '00:00').slice(0, 16),
+          speaker: String(seg.speaker || (diarizationEnabled ? teacherName || 'Speaker 1' : 'Meeting Audio')).slice(0, 60),
+          text: String(seg.text || '').trim().slice(0, 800),
+          isDecision: Boolean(seg.isDecision),
+          isActionItem: Boolean(seg.isActionItem),
+        })).filter((s: { text: string }) => s.text.length > 0)
+      : [];
+
+    res.json({ segments });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  } finally {
+    if (uploaded?.path) {
+      safeUnlink(uploaded.path);
+    }
+  }
+});
+
+// AI Classroom Bridge: Vision OCR, Code Extraction, Plain-English Screen Explanation & Instant Flashcards
+app.post('/api/meetings/analyze-slide', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const imageBase64 = typeof req.body.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+    const mimeType = typeof req.body.mimeType === 'string' && req.body.mimeType.startsWith('image/')
+      ? req.body.mimeType
+      : 'image/jpeg';
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+    const teacherName = String(req.body.teacherName || 'Teacher').trim().slice(0, 80);
+    const meetingTitle = String(req.body.meetingTitle || 'Live Class').trim().slice(0, 160);
+    const recentTranscript = String(req.body.recentTranscript || '').trim().slice(0, 2500);
+
+    if (!imageBase64) {
+      res.status(400).json({ error: 'A captured slide or screen image is required.' });
+      return;
+    }
+    if (imageBase64.length > 10 * 1024 * 1024) {
+      res.status(413).json({ error: 'Slide image is too large (max 7.5 MB).' });
+      return;
+    }
+
+    const slideVisionSchema = {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING, description: 'Short 3-8 word title describing what is shown on the teacher screen.' },
+        plainEnglishExplanation: {
+          type: Type.STRING,
+          description: 'Clear, beginner-friendly 2-4 sentence plain-English explanation of what the teacher is demonstrating on screen, bridging any dense math/code notation.',
+        },
+        extractedText: {
+          type: Type.STRING,
+          description: 'Accurate OCR transcription of visible slide headings, bullet points, definitions, or math formulas (use KaTeX LaTeX for math).',
+        },
+        hasCode: { type: Type.BOOLEAN },
+        extractedCode: {
+          type: Type.STRING,
+          description: 'Clean runnable source code visible in IDE/Jupyter/slide/terminal (NO markdown backticks), or empty string if no code is visible.',
+        },
+        codeLanguage: { type: Type.STRING, description: 'Lowercase language name like python, sql, javascript, bash, or text.' },
+        flashcards: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              front: { type: Type.STRING },
+              back: { type: Type.STRING },
+              hint: { type: Type.STRING },
+            },
+            required: ['front', 'back', 'hint'],
+          },
+          description: '1 to 3 high-yield active-recall flashcards for key terms, formulas, or syntax shown on this screen.',
+        },
+      },
+      required: ['title', 'plainEnglishExplanation', 'extractedText', 'hasCode', 'extractedCode', 'codeLanguage', 'flashcards'],
+    };
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: {
+        parts: [
+          { inlineData: { data: imageBase64, mimeType } },
+          {
+            text: `Course: ${courseCode} | Teacher: ${teacherName} | Class: ${meetingTitle}\nRecent Spoken Context:\n${recentTranscript || '(none yet)'}\n\nInspect this live screen capture from the teacher's shared screen. Extract all visible text/formulas (OCR), copy any visible Python/programming code cleanly without markdown fences, explain what is happening on screen in crystal-clear plain English for a visual learner, and generate 1-3 active-recall flashcards for the most important concepts shown.`,
+          },
+        ],
+      },
+      config: {
+        systemInstruction:
+          `You are a real-time Visual Classroom Bridge assistant helping an AI Associate Degree student understand fast-paced Python, Discrete Math, and AI lectures. Read every word, diagram, formula, and code line on screen accurately.${LATEX_GUIDANCE}`,
+        responseMimeType: 'application/json',
+        responseSchema: slideVisionSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? '{}');
+    const flashcards = Array.isArray(parsed.flashcards)
+      ? parsed.flashcards.slice(0, 3).map((fc: Record<string, unknown>, idx: number) => ({
+          id: `fc_slide_${Date.now()}_${idx}`,
+          front: String(fc.front || '').trim().slice(0, 240),
+          back: String(fc.back || '').trim().slice(0, 750),
+          hint: String(fc.hint || '').trim().slice(0, 240),
+          courseCode: courseCode || 'GENERAL',
+        })).filter((f: { front: string; back: string }) => f.front && f.back)
+      : [];
+
+    res.json({
+      title: String(parsed.title || 'Captured Teacher Screen').trim().slice(0, 140),
+      plainEnglishExplanation: String(parsed.plainEnglishExplanation || '').trim().slice(0, 1200),
+      extractedText: String(parsed.extractedText || '').trim().slice(0, 2000),
+      hasCode: Boolean(parsed.hasCode && String(parsed.extractedCode || '').trim()),
+      extractedCode: String(parsed.extractedCode || '').replace(/^```[a-zA-Z]*\n?|```$/g, '').trim().slice(0, 3000),
+      codeLanguage: String(parsed.codeLanguage || 'python').trim().toLowerCase().slice(0, 24),
+      flashcards,
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// AI Classroom Bridge: Teacher Chat Watcher & Code Collector
+app.post('/api/meetings/extract-teacher-chat', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const rawChatText = String(req.body.rawChatText || '').trim().slice(0, 12000);
+    const teacherName = String(req.body.teacherName || '').trim().slice(0, 100);
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+    const meetingTitle = String(req.body.meetingTitle || 'Live Class').trim().slice(0, 160);
+
+    if (!rawChatText) {
+      res.status(400).json({ error: 'Paste meeting chat text or a teacher chat message first.' });
+      return;
+    }
+
+    const chatSchema = {
+      type: Type.OBJECT,
+      properties: {
+        entries: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              sender: { type: Type.STRING },
+              timestamp: { type: Type.STRING },
+              isTeacher: { type: Type.BOOLEAN },
+              summaryNote: { type: Type.STRING, description: 'Clean plain-English note capturing what the teacher typed.' },
+              extractedCode: { type: Type.STRING, description: 'Exact clean code pasted in chat (no markdown backticks), or empty string.' },
+              codeLanguage: { type: Type.STRING },
+            },
+            required: ['sender', 'timestamp', 'isTeacher', 'summaryNote', 'extractedCode', 'codeLanguage'],
+          },
+        },
+        flashcards: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              front: { type: Type.STRING },
+              back: { type: Type.STRING },
+              hint: { type: Type.STRING },
+            },
+            required: ['front', 'back', 'hint'],
+          },
+        },
+        actionItems: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              text: { type: Type.STRING },
+              assignee: { type: Type.STRING },
+              dueDate: { type: Type.STRING },
+            },
+            required: ['text', 'assignee', 'dueDate'],
+          },
+        },
+      },
+      required: ['entries', 'flashcards', 'actionItems'],
+    };
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `Course: ${courseCode} | Meeting: ${meetingTitle}\nTarget Teacher Name to Watch: ${teacherName || '(auto-detect instructor/host)'}\n\nRaw Meeting Chat:\n${rawChatText}`,
+      config: {
+        systemInstruction:
+          `You are a Meeting Chat Watcher for a student. Focus heavily on messages sent by "${teacherName || 'the teacher/lecturer'}" (match partial names, initials, or "Host"/"Instructor" flexibly). Ignore casual student greetings like "good morning" or "present". For every substantive teacher message (or any shared code/link/homework), preserve the exact code cleanly in extractedCode without markdown backticks, write a crisp plain-English study note in summaryNote, and extract any flashcards or homework action items.${LATEX_GUIDANCE}`,
+        responseMimeType: 'application/json',
+        responseSchema: chatSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? '{}');
+    const entries = Array.isArray(parsed.entries)
+      ? parsed.entries.slice(0, 20).map((e: Record<string, unknown>, idx: number) => ({
+          id: `tchat_${Date.now()}_${idx}`,
+          sender: String(e.sender || teacherName || 'Teacher').trim().slice(0, 80),
+          timestamp: String(e.timestamp || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })).slice(0, 24),
+          isTeacher: Boolean(e.isTeacher),
+          text: String(e.summaryNote || '').trim().slice(0, 1200),
+          summaryNote: String(e.summaryNote || '').trim().slice(0, 1200),
+          extractedCode: String(e.extractedCode || '').replace(/^```[a-zA-Z]*\n?|```$/g, '').trim().slice(0, 3000),
+          codeLanguage: String(e.codeLanguage || 'python').trim().toLowerCase().slice(0, 24),
+          savedToNotes: false,
+        })).filter((e: { text: string; extractedCode: string }) => e.text || e.extractedCode)
+      : [];
+
+    const flashcards = Array.isArray(parsed.flashcards)
+      ? parsed.flashcards.slice(0, 5).map((fc: Record<string, unknown>, idx: number) => ({
+          id: `fc_chat_${Date.now()}_${idx}`,
+          front: String(fc.front || '').trim().slice(0, 240),
+          back: String(fc.back || '').trim().slice(0, 750),
+          hint: String(fc.hint || '').trim().slice(0, 240),
+          courseCode: courseCode || 'GENERAL',
+        })).filter((f: { front: string; back: string }) => f.front && f.back)
+      : [];
+
+    const actionItems = Array.isArray(parsed.actionItems)
+      ? parsed.actionItems.slice(0, 10).map((a: Record<string, unknown>, idx: number) => ({
+          id: `act_chat_${Date.now()}_${idx}`,
+          text: String(a.text || '').trim().slice(0, 400),
+          assignee: String(a.assignee || 'Me').trim().slice(0, 80),
+          dueDate: String(a.dueDate || 'TBD').trim().slice(0, 32),
+          completed: false,
+        })).filter((a: { text: string }) => a.text)
+      : [];
+
+    res.json({ entries, flashcards, actionItems });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// AI Classroom Bridge: Real-Time Accent Clarifier + Auto-Flashcards + Live Mind Map + Visual Study Poster
+app.post('/api/meetings/live-bridge', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const meetingTitle = String(req.body.meetingTitle || 'Live Class').trim().slice(0, 160);
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+    const teacherName = String(req.body.teacherName || 'Teacher').trim().slice(0, 80);
+    const accentBridgeEnabled = Boolean(req.body.accentBridgeEnabled ?? true);
+    const includePoster = Boolean(req.body.includePoster ?? true);
+    const captions = Array.isArray(req.body.captions) ? req.body.captions.slice(-140) : [];
+    const slideNotes = Array.isArray(req.body.slideNotes) ? req.body.slideNotes.slice(-20) : [];
+    const teacherChats = Array.isArray(req.body.teacherChats) ? req.body.teacherChats.slice(-25) : [];
+    const existingFronts = Array.isArray(req.body.existingFlashcardFronts)
+      ? req.body.existingFlashcardFronts.map(String).slice(-30)
+      : [];
+
+    const transcriptText = captions
+      .map((c: Record<string, unknown>) => `[${String(c.timestamp || '00:00')}] ${String(c.speaker || 'Speaker')}: ${String(c.text || '').slice(0, 500)}`)
+      .join('\n');
+    const slidesText = slideNotes
+      .map((s: Record<string, unknown>) => `[${String(s.timestamp || '00:00')}] ${String(s.title || 'Slide')}: ${String(s.plainEnglishExplanation || s.caption || '')}\nOCR: ${String(s.extractedText || '').slice(0, 400)}\nCode: ${String(s.extractedCode || '').slice(0, 500)}`)
+      .join('\n---\n');
+    const chatText = teacherChats
+      .map((t: Record<string, unknown>) => `[${String(t.timestamp || '00:00')}] ${String(t.sender || teacherName)}: ${String(t.text || '')}${t.extractedCode ? `\nCode:\n${String(t.extractedCode).slice(0, 500)}` : ''}`)
+      .join('\n');
+
+    if (!transcriptText.trim() && !slidesText.trim() && !chatText.trim()) {
+      res.status(400).json({ error: 'Capture captions, a screen slide, or teacher chat first so the Live Bridge can analyze your class.' });
+      return;
+    }
+
+    const bridgeSchema = {
+      type: Type.OBJECT,
+      properties: {
+        clarifiedTakeaways: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '2 to 4 crystal-clear plain-English bullets translating what the teacher is teaching right now (fixing any accent/STT confusion).',
+        },
+        newFlashcards: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              front: { type: Type.STRING },
+              back: { type: Type.STRING },
+              hint: { type: Type.STRING },
+            },
+            required: ['front', 'back', 'hint'],
+          },
+          description: '2 to 5 active-recall flashcards for key terms, Python syntax, or Discrete Math definitions introduced so far (avoid duplicates of already created fronts).',
+        },
+        keyConcepts: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              term: { type: Type.STRING },
+              plainEnglish: { type: Type.STRING },
+              analogy: { type: Type.STRING },
+              codeOrFormula: { type: Type.STRING },
+            },
+            required: ['term', 'plainEnglish', 'analogy', 'codeOrFormula'],
+          },
+        },
+        classQa: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              question: { type: Type.STRING },
+              answer: { type: Type.STRING },
+            },
+            required: ['question', 'answer'],
+          },
+          description: 'Questions asked in class and their plain-English answers.',
+        },
+        mindMap: {
+          type: Type.OBJECT,
+          properties: {
+            rootTitle: { type: Type.STRING },
+            rootSummary: { type: Type.STRING },
+            branches: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  courseCode: { type: Type.STRING },
+                  children: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        label: { type: Type.STRING },
+                        detail: { type: Type.STRING },
+                      },
+                      required: ['label', 'detail'],
+                    },
+                  },
+                },
+                required: ['title', 'summary', 'courseCode', 'children'],
+              },
+            },
+          },
+          required: ['rootTitle', 'rootSummary', 'branches'],
+        },
+        studyPoster: {
+          type: Type.OBJECT,
+          properties: {
+            headline: { type: Type.STRING },
+            tagline: { type: Type.STRING },
+            courseLabel: { type: Type.STRING },
+            bigIdea: { type: Type.STRING },
+            pillars: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  keyFormulaOrCode: { type: Type.STRING },
+                },
+                required: ['title', 'summary', 'keyFormulaOrCode'],
+              },
+            },
+            memoryHooks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  term: { type: Type.STRING },
+                  hook: { type: Type.STRING },
+                },
+                required: ['term', 'hook'],
+              },
+            },
+            workedExample: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                codeOrMath: { type: Type.STRING },
+              },
+              required: ['title', 'steps', 'codeOrMath'],
+            },
+            homeworkSpotlight: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ['headline', 'tagline', 'courseLabel', 'bigIdea', 'pillars', 'memoryHooks', 'workedExample', 'homeworkSpotlight'],
+        },
+      },
+      required: ['clarifiedTakeaways', 'newFlashcards', 'keyConcepts', 'classQa', 'mindMap', 'studyPoster'],
+    };
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `Class: ${meetingTitle} | Course: ${courseCode} | Teacher: ${teacherName}\nAccent & Plain-English Bridge Active: ${accentBridgeEnabled ? 'YES — carefully untangle Indian/South Asian English speech-to-text quirks or dense technical phrasing into crystal-clear visual explanations.' : 'Standard'}\nAlready Generated Flashcards (skip duplicates): ${JSON.stringify(existingFronts)}\n\nLive Spoken Transcript:\n${transcriptText.slice(0, 14000) || '(none)'}\n\nCaptured Screen Slides & Code:\n${slidesText.slice(0, 6000) || '(none)'}\n\nTeacher Chat Messages & Code:\n${chatText.slice(0, 4000) || '(none)'}`,
+      config: {
+        systemInstruction:
+          `You are a real-time NotebookLM-style Visual Classroom Bridge for a visual learner taking Python, Discrete Math, and AI classes. In real time, bridge comprehension gaps by: (1) turning raw/accented speech into crystal-clear plain-English takeaways, (2) creating crisp active-recall flashcards for key concepts, (3) building a connected interactive Mind Map, and (4) ${includePoster ? 'designing a rich, scannable one-page Visual Study Poster with pillars, memory hooks, and a worked step-by-step example.' : 'updating the Study Poster summary.'}${LATEX_GUIDANCE}`,
+        responseMimeType: 'application/json',
+        responseSchema: bridgeSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? '{}');
+    const newFlashcards = Array.isArray(parsed.newFlashcards)
+      ? parsed.newFlashcards.slice(0, 8).map((fc: Record<string, unknown>, idx: number) => ({
+          id: `fc_live_${Date.now()}_${idx}`,
+          front: String(fc.front || '').trim().slice(0, 240),
+          back: String(fc.back || '').trim().slice(0, 750),
+          hint: String(fc.hint || '').trim().slice(0, 240),
+          courseCode: courseCode || 'GENERAL',
+        })).filter((f: { front: string; back: string }) => f.front && f.back)
+      : [];
+
+    res.json({
+      clarifiedTakeaways: Array.isArray(parsed.clarifiedTakeaways) ? parsed.clarifiedTakeaways.map(String).slice(0, 6) : [],
+      newFlashcards,
+      keyConcepts: Array.isArray(parsed.keyConcepts) ? parsed.keyConcepts.slice(0, 12) : [],
+      classQa: Array.isArray(parsed.classQa) ? parsed.classQa.slice(0, 12) : [],
+      mindMap: parsed.mindMap || { rootTitle: meetingTitle, rootSummary: '', branches: [] },
+      studyPoster: parsed.studyPoster || null,
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// AI Classroom Bridge: "Explain Further Until It Clicks" Deep-Dive Tutor
+app.post('/api/meetings/explain-further', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const conceptOrQuestion = String(req.body.conceptOrQuestion || '').trim().slice(0, 1000);
+    const mode = String(req.body.mode || 'simpler').trim();
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+    const teacherName = String(req.body.teacherName || 'the teacher').trim().slice(0, 80);
+    const meetingContext = String(req.body.meetingContext || '').trim().slice(0, 12000);
+    const history = Array.isArray(req.body.history) ? req.body.history.slice(-6) : [];
+
+    if (!conceptOrQuestion) {
+      res.status(400).json({ error: 'Ask a question or pick a concept to explain further.' });
+      return;
+    }
+
+    const modeDirectives: Record<string, string> = {
+      simpler: 'Explain like I am learning this for the very first time—zero jargon without defining it immediately, super clear short sentences.',
+      analogy: 'Explain using a vivid real-world visual analogy (like everyday life, cooking, traffic, or building blocks) and map each piece of the analogy back to the technical concept.',
+      python_walkthrough: 'Walk through a tiny, runnable Python example line by line so the student sees exact inputs, variables, and outputs.',
+      math_step_by_step: 'Break down the Discrete Math / logic / probability formula one tiny algebraic or truth-table step at a time using clean KaTeX LaTeX.',
+      custom: 'Answer the student’s exact follow-up patiently and visually.',
+    };
+
+    const explainSchema = {
+      type: Type.OBJECT,
+      properties: {
+        explanation: { type: Type.STRING },
+        visualSteps: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '3 to 5 bite-sized visual steps the student can follow in order.',
+        },
+        codeOrFormula: { type: Type.STRING },
+        checkQuestion: { type: Type.STRING, description: 'One quick friendly self-check question so the student can verify they understood.' },
+        checkHint: { type: Type.STRING },
+      },
+      required: ['explanation', 'visualSteps', 'codeOrFormula', 'checkQuestion', 'checkHint'],
+    };
+
+    const historyText = history
+      .map((h: Record<string, unknown>) => `${String(h.role || 'student')}: ${String(h.text || '').slice(0, 600)}`)
+      .join('\n');
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `Course: ${courseCode} | Teacher: ${teacherName}\nExplanation Style: ${modeDirectives[mode] || modeDirectives.simpler}\n\nClass Meeting Context:\n${meetingContext || '(general class topic)'}\n\nPrior Follow-Up:\n${historyText || '(first question)'}\n\nStudent asks: ${conceptOrQuestion}`,
+      config: {
+        systemInstruction:
+          `You are a warm, infinitely patient visual-learner tutor bridging a student’s understanding after a live class. Never make the student feel rushed. Give crystal-clear visual steps, concrete Python or Discrete Math examples, and one quick understanding check.${LATEX_GUIDANCE}`,
+        responseMimeType: 'application/json',
+        responseSchema: explainSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? '{}');
+    res.json({
+      explanation: String(parsed.explanation || '').trim(),
+      visualSteps: Array.isArray(parsed.visualSteps) ? parsed.visualSteps.map(String).slice(0, 6) : [],
+      codeOrFormula: String(parsed.codeOrFormula || '').trim(),
+      checkQuestion: String(parsed.checkQuestion || '').trim(),
+      checkHint: String(parsed.checkHint || '').trim(),
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// AI Classroom Bridge: "Quiz Me Until I Get It Correct" Adaptive Mastery Drill
+app.post('/api/meetings/mastery-drill', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const action = String(req.body.action || 'generate').trim();
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+    const meetingContext = String(req.body.meetingContext || '').trim().slice(0, 14000);
+
+    if (action === 'generate') {
+      if (!meetingContext) {
+        res.status(400).json({ error: 'Need class transcript, slides, or concepts first to generate a Mastery Drill.' });
+        return;
+      }
+
+      const genSchema = {
+        type: Type.OBJECT,
+        properties: {
+          questions: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                concept: { type: Type.STRING },
+                prompt: { type: Type.STRING },
+                options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                correctIndex: { type: Type.INTEGER },
+                hint: { type: Type.STRING },
+                plainEnglishExplanation: { type: Type.STRING },
+                codeOrMath: { type: Type.STRING },
+              },
+              required: ['concept', 'prompt', 'options', 'correctIndex', 'hint', 'plainEnglishExplanation', 'codeOrMath'],
+            },
+            description: '4 to 6 high-impact concept-mastery questions (each with 4 clear choices).',
+          },
+        },
+        required: ['questions'],
+      };
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Course: ${courseCode}\n\nClass Meeting Material (Transcript, Slides, Code, Teacher Chat):\n${meetingContext}`,
+        config: {
+          systemInstruction:
+            `You are a mastery-focused tutor building a "Quiz Me Until I Get It Correct" drill from this exact class. Create 5 practical, crystal-clear 4-option multiple-choice questions testing real understanding (Python code output, Discrete Math logic/proofs, AI concepts). Each question must focus on one distinct concept, include a gentle hint, and have an encouraging plain-English explanation.${LATEX_GUIDANCE}`,
+          responseMimeType: 'application/json',
+          responseSchema: genSchema,
+        },
+      });
+
+      const parsed = JSON.parse(response.text ?? '{}');
+      const questions = Array.isArray(parsed.questions)
+        ? parsed.questions.slice(0, 6).map((q: Record<string, unknown>, idx: number) => {
+            const opts = Array.isArray(q.options) ? q.options.map(String).slice(0, 4) : [];
+            const correctIndex = Math.max(0, Math.min(Math.max(0, opts.length - 1), Number(q.correctIndex) || 0));
+            return {
+              id: `mq_${Date.now()}_${idx}`,
+              concept: String(q.concept || `Concept ${idx + 1}`).trim().slice(0, 120),
+              prompt: String(q.prompt || '').trim(),
+              options: opts,
+              correctIndex,
+              hint: String(q.hint || '').trim(),
+              plainEnglishExplanation: String(q.plainEnglishExplanation || '').trim(),
+              codeOrMath: String(q.codeOrMath || '').trim(),
+            };
+          }).filter((q: { prompt: string; options: string[] }) => q.prompt && q.options.length >= 2)
+        : [];
+
+      res.json({ questions });
+      return;
+    }
+
+    if (action === 'evaluate') {
+      const question = req.body.question as Record<string, unknown> | undefined;
+      const selectedOptionIndex = typeof req.body.selectedOptionIndex === 'number' ? req.body.selectedOptionIndex : null;
+      const typedAnswer = String(req.body.typedAnswer || '').trim().slice(0, 1500);
+      const attemptNumber = Math.max(1, Number(req.body.attemptNumber) || 1);
+
+      if (!question || !question.prompt) {
+        res.status(400).json({ error: 'Question context is required to grade your answer.' });
+        return;
+      }
+
+      const evalSchema = {
+        type: Type.OBJECT,
+        properties: {
+          mastered: { type: Type.BOOLEAN, description: 'True ONLY if the student clearly answered correctly and understood the concept.' },
+          feedback: { type: Type.STRING, description: 'Warm, plain-English feedback explaining why the answer is right or gently clarifying the misconception.' },
+          coachingStep: { type: Type.STRING, description: 'A tiny step-by-step visual clue or analogy if mastered=false, or a celebratory reinforcement if mastered=true.' },
+          retryQuestion: {
+            type: Type.OBJECT,
+            properties: {
+              concept: { type: Type.STRING },
+              prompt: { type: Type.STRING },
+              options: { type: Type.ARRAY, items: { type: Type.STRING } },
+              correctIndex: { type: Type.INTEGER },
+              hint: { type: Type.STRING },
+              plainEnglishExplanation: { type: Type.STRING },
+              codeOrMath: { type: Type.STRING },
+            },
+            required: ['concept', 'prompt', 'options', 'correctIndex', 'hint', 'plainEnglishExplanation', 'codeOrMath'],
+            description: 'If mastered=false, provide a fresh, slightly simpler retry question on the EXACT SAME concept so the student can prove they now understand it.',
+          },
+        },
+        required: ['mastered', 'feedback', 'coachingStep', 'retryQuestion'],
+      };
+
+      const opts = Array.isArray(question.options) ? question.options.map(String) : [];
+      const chosenText =
+        selectedOptionIndex !== null && opts[selectedOptionIndex]
+          ? `Selected Option ${selectedOptionIndex + 1}: "${opts[selectedOptionIndex]}"`
+          : `Typed Explanation: "${typedAnswer}"`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Course: ${courseCode} | Attempt #${attemptNumber}\nConcept: ${String(question.concept || '')}\nQuestion: ${String(question.prompt || '')}\nOptions: ${JSON.stringify(opts)}\nExpected Correct Option Index (0-based): ${Number(question.correctIndex) || 0}\nReference Explanation: ${String(question.plainEnglishExplanation || '')}\n\nStudent's Answer:\n${chosenText}\n\nClass Context Snippet:\n${meetingContext.slice(0, 4000)}`,
+        config: {
+          systemInstruction:
+            `You are a "Quiz Me Until I Get It Correct" mastery tutor. Evaluate the student's answer honestly. If they chose the right option (or typed a conceptually accurate explanation/code), set mastered=true and congratulate them! If they missed it or only half-got it, set mastered=false, explain the misconception warmly in plain English without making them feel bad, give a visual coachingStep, and craft a BRAND-NEW 4-option retryQuestion testing the EXACT SAME concept from a clearer angle so they try again until they get it right!${LATEX_GUIDANCE}`,
+          responseMimeType: 'application/json',
+          responseSchema: evalSchema,
+        },
+      });
+
+      const parsed = JSON.parse(response.text ?? '{}');
+      const retryRaw = (parsed.retryQuestion || {}) as Record<string, unknown>;
+      const retryOpts = Array.isArray(retryRaw.options) ? retryRaw.options.map(String).slice(0, 4) : [];
+      res.json({
+        mastered: Boolean(parsed.mastered),
+        feedback: String(parsed.feedback || '').trim(),
+        coachingStep: String(parsed.coachingStep || '').trim(),
+        retryQuestion: !parsed.mastered && retryRaw.prompt && retryOpts.length >= 2
+          ? {
+              id: `mq_retry_${Date.now()}`,
+              concept: String(retryRaw.concept || question.concept || 'Concept').trim().slice(0, 120),
+              prompt: String(retryRaw.prompt).trim(),
+              options: retryOpts,
+              correctIndex: Math.max(0, Math.min(retryOpts.length - 1, Number(retryRaw.correctIndex) || 0)),
+              hint: String(retryRaw.hint || '').trim(),
+              plainEnglishExplanation: String(retryRaw.plainEnglishExplanation || '').trim(),
+              codeOrMath: String(retryRaw.codeOrMath || '').trim(),
+            }
+          : null,
+      });
+      return;
+    }
+
+    res.status(400).json({ error: 'Unsupported mastery-drill action.' });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// AI Meeting Assistant: Automated Structured Meeting Minutes, Mind Map, Poster, Flashcards & Action Items
+app.post('/api/meetings/summarize', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const title = String(req.body.title || 'AI Meeting Session').trim().slice(0, 200);
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+    const teacherName = String(req.body.teacherName || '').trim().slice(0, 100);
+    const platform = String(req.body.platform || 'Google Meet').trim().slice(0, 60);
+    const sttProvider = String(req.body.sttProvider || 'Whisper V3').trim().slice(0, 40);
+    const captions = Array.isArray(req.body.captions) ? req.body.captions.slice(-200) : [];
+    const slideNotes = Array.isArray(req.body.slideNotes) ? req.body.slideNotes.slice(-30) : [];
+    const teacherChats = Array.isArray(req.body.teacherChats) ? req.body.teacherChats.slice(-40) : [];
+
+    const transcriptText = captions
+      .map(
+        (c: Record<string, unknown>) =>
+          `[${String(c.timestamp || '00:00')}] ${String(c.speaker || 'Speaker')}: ${String(c.text || '').slice(0, 600)}`,
+      )
+      .join('\n');
+
+    const slidesText = slideNotes
+      .map(
+        (s: Record<string, unknown>) =>
+          `[${String(s.timestamp || '00:00')}] ${String(s.title || 'Slide')} — ${String(s.plainEnglishExplanation || s.caption || '')}${s.extractedText ? ` | OCR: ${String(s.extractedText).slice(0, 400)}` : ''}${s.extractedCode ? ` | Code: ${String(s.extractedCode).slice(0, 500)}` : ''}`,
+      )
+      .join('\n');
+
+    const chatText = teacherChats
+      .map(
+        (t: Record<string, unknown>) =>
+          `[${String(t.timestamp || '00:00')}] ${String(t.sender || teacherName || 'Teacher')}: ${String(t.text || '')}${t.extractedCode ? ` | Code: ${String(t.extractedCode).slice(0, 400)}` : ''}`,
+      )
+      .join('\n');
+
+    if (!transcriptText.trim() && !slidesText.trim() && !chatText.trim()) {
+      res.status(400).json({ error: 'Capture at least one live caption, teacher chat, or slide note before generating minutes.' });
+      return;
+    }
+
+    const minutesSchema = {
+      type: Type.OBJECT,
+      properties: {
+        executiveOverview: {
+          type: Type.STRING,
+          description: 'Crisp 2-4 sentence plain-English overview of what was taught, key outcomes, and next milestone.',
+        },
+        keyDecisions: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Concrete decisions, rules, or exam/project announcements made during the class.',
+        },
+        openQuestions: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Unresolved questions, tricky concepts needing review, or follow-up items.',
+        },
+        actionItems: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              text: { type: Type.STRING },
+              assignee: { type: Type.STRING },
+              dueDate: { type: Type.STRING, description: 'ISO YYYY-MM-DD or short timeframe like "This Friday" or "TBD".' },
+            },
+            required: ['text', 'assignee', 'dueDate'],
+          },
+        },
+        keyConcepts: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              term: { type: Type.STRING },
+              plainEnglish: { type: Type.STRING },
+              analogy: { type: Type.STRING },
+              codeOrFormula: { type: Type.STRING },
+            },
+            required: ['term', 'plainEnglish', 'analogy', 'codeOrFormula'],
+          },
+        },
+        classQa: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              question: { type: Type.STRING },
+              answer: { type: Type.STRING },
+            },
+            required: ['question', 'answer'],
+          },
+        },
+        flashcards: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              front: { type: Type.STRING },
+              back: { type: Type.STRING },
+              hint: { type: Type.STRING },
+            },
+            required: ['front', 'back', 'hint'],
+          },
+        },
+        mindMap: {
+          type: Type.OBJECT,
+          properties: {
+            rootTitle: { type: Type.STRING },
+            rootSummary: { type: Type.STRING },
+            branches: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  courseCode: { type: Type.STRING },
+                  children: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        label: { type: Type.STRING },
+                        detail: { type: Type.STRING },
+                      },
+                      required: ['label', 'detail'],
+                    },
+                  },
+                },
+                required: ['title', 'summary', 'courseCode', 'children'],
+              },
+            },
+          },
+          required: ['rootTitle', 'rootSummary', 'branches'],
+        },
+        studyPoster: {
+          type: Type.OBJECT,
+          properties: {
+            headline: { type: Type.STRING },
+            tagline: { type: Type.STRING },
+            courseLabel: { type: Type.STRING },
+            bigIdea: { type: Type.STRING },
+            pillars: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  keyFormulaOrCode: { type: Type.STRING },
+                },
+                required: ['title', 'summary', 'keyFormulaOrCode'],
+              },
+            },
+            memoryHooks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  term: { type: Type.STRING },
+                  hook: { type: Type.STRING },
+                },
+                required: ['term', 'hook'],
+              },
+            },
+            workedExample: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                codeOrMath: { type: Type.STRING },
+              },
+              required: ['title', 'steps', 'codeOrMath'],
+            },
+            homeworkSpotlight: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ['headline', 'tagline', 'courseLabel', 'bigIdea', 'pillars', 'memoryHooks', 'workedExample', 'homeworkSpotlight'],
+        },
+        suggestedTags: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+        },
+      },
+      required: [
+        'executiveOverview',
+        'keyDecisions',
+        'openQuestions',
+        'actionItems',
+        'keyConcepts',
+        'classQa',
+        'flashcards',
+        'mindMap',
+        'studyPoster',
+        'suggestedTags',
+      ],
+    };
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `Today's date: ${new Date().toISOString().slice(0, 10)}\nMeeting Title: ${title}\nCourse: ${courseCode}\nTeacher: ${teacherName || 'Instructor'}\nPlatform: ${platform}\nSTT Engine: ${sttProvider}\n\nTranscript:\n${transcriptText.slice(0, 18000)}\n\nCaptured Slides & Vision OCR:\n${slidesText.slice(0, 5000)}\n\nTeacher Chat Messages & Code:\n${chatText.slice(0, 4000)}`,
+      config: {
+        systemInstruction:
+          `You are a Classroom Bridge & Executive Meeting Minutes generator. Produce a complete end-of-class study pack grounded in the transcript, captured slides, and teacher chat: (1) plain-English executive overview, (2) key decisions & announcements, (3) open questions, (4) homework & action items with due dates, (5) key concepts with analogies & formulas/code, (6) class Q&A pairs, (7) active-recall flashcards, (8) an interactive Mind Map, and (9) a NotebookLM-style Visual Study Poster.${LATEX_GUIDANCE}`,
+        responseMimeType: 'application/json',
+        responseSchema: minutesSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? '{}');
+    const actionItems = Array.isArray(parsed.actionItems)
+      ? parsed.actionItems.slice(0, 25).map((a: Record<string, unknown>, idx: number) => ({
+          id: `act_${Date.now()}_${idx}`,
+          text: String(a.text || '').trim().slice(0, 400),
+          assignee: String(a.assignee || 'Me').trim().slice(0, 80) || 'Me',
+          dueDate: String(a.dueDate || 'TBD').trim().slice(0, 32) || 'TBD',
+          completed: false,
+          syncedToTasks: false,
+          syncedToJira: false,
+        })).filter((a: { text: string }) => a.text.length > 0)
+      : [];
+
+    const flashcards = Array.isArray(parsed.flashcards)
+      ? parsed.flashcards.slice(0, 15).map((fc: Record<string, unknown>, idx: number) => ({
+          id: `fc_end_${Date.now()}_${idx}`,
+          front: String(fc.front || '').trim().slice(0, 240),
+          back: String(fc.back || '').trim().slice(0, 750),
+          hint: String(fc.hint || '').trim().slice(0, 240),
+          courseCode: courseCode || 'GENERAL',
+        })).filter((f: { front: string; back: string }) => f.front && f.back)
+      : [];
+
+    res.json({
+      executiveOverview: String(parsed.executiveOverview || 'Meeting minutes generated.').trim().slice(0, 4000),
+      keyDecisions: Array.isArray(parsed.keyDecisions)
+        ? parsed.keyDecisions.map((s: unknown) => String(s).trim().slice(0, 500)).filter(Boolean).slice(0, 20)
+        : [],
+      openQuestions: Array.isArray(parsed.openQuestions)
+        ? parsed.openQuestions.map((s: unknown) => String(s).trim().slice(0, 500)).filter(Boolean).slice(0, 20)
+        : [],
+      actionItems,
+      keyConcepts: Array.isArray(parsed.keyConcepts) ? parsed.keyConcepts.slice(0, 15) : [],
+      classQa: Array.isArray(parsed.classQa) ? parsed.classQa.slice(0, 15) : [],
+      flashcards,
+      mindMap: parsed.mindMap || undefined,
+      studyPoster: parsed.studyPoster || undefined,
+      suggestedTags: Array.isArray(parsed.suggestedTags)
+        ? parsed.suggestedTags.map((s: unknown) => String(s).trim().slice(0, 40)).filter(Boolean).slice(0, 8)
+        : ['Meeting Notes'],
+      taxonomyFolder: 'Meeting Notes',
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// OmniBoard Smart Actions & 12-Taxonomy-Folder Dynamic Classification Pipeline
+app.post('/api/smart-actions/classify', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const rawText = String(req.body.text || '').trim().slice(0, 14000);
+    const imageBase64 = typeof req.body.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+    const mimeType = typeof req.body.mimeType === 'string' && req.body.mimeType.startsWith('image/')
+      ? req.body.mimeType
+      : 'image/png';
+    const sourceHint = String(req.body.sourceHint || 'Smart Actions Pipeline').trim().slice(0, 100);
+    const defaultCourseCode = String(req.body.courseCode || 'AIL1001').trim().slice(0, 24);
+
+    if (!rawText && !imageBase64) {
+      res.status(400).json({ error: 'Provide text, a link, a snippet, or an image to classify.' });
+      return;
+    }
+    if (imageBase64.length > 10 * 1024 * 1024) {
+      res.status(413).json({ error: 'Image attachment exceeds the 7.5 MB upload limit.' });
+      return;
+    }
+
+    const classifySchema = {
+      type: Type.OBJECT,
+      properties: {
+        taxonomyFolder: {
+          type: Type.STRING,
+          enum: [...OMNI_TAXONOMY_FOLDERS],
+          description: 'Best-matching folder among the 12 OmniBoard taxonomy folders.',
+        },
+        confidence: {
+          type: Type.NUMBER,
+          description: 'Classification confidence between 0 and 100.',
+        },
+        title: { type: Type.STRING },
+        summary: { type: Type.STRING },
+        containsSensitiveSecret: {
+          type: Type.BOOLEAN,
+          description: 'True if input contains passwords, API keys, PINs, or private credentials.',
+        },
+        formattedContent: {
+          type: Type.STRING,
+          description: 'Clean formatted content ready for storage. CRITICAL: if containsSensitiveSecret is true, redact/mask password characters with •••••••• and store only hints/labels.',
+        },
+        detectedCardType: {
+          type: Type.STRING,
+          enum: ['code', 'checklist', 'note', 'flashcard', 'template'],
+        },
+        codeLanguage: { type: Type.STRING },
+        keywords: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+        },
+        extractedEntities: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              label: { type: Type.STRING },
+              value: { type: Type.STRING },
+            },
+            required: ['label', 'value'],
+          },
+        },
+        suggestedActions: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: {
+                type: Type.STRING,
+                enum: [
+                  'save_to_folder',
+                  'add_classwork_task',
+                  'copy_markdown',
+                  'copy_vcard',
+                  'open_link',
+                  'open_map',
+                  'read_aloud',
+                ],
+              },
+              label: { type: Type.STRING },
+              description: { type: Type.STRING },
+            },
+            required: ['id', 'label', 'description'],
+          },
+        },
+      },
+      required: [
+        'taxonomyFolder',
+        'confidence',
+        'title',
+        'summary',
+        'containsSensitiveSecret',
+        'formattedContent',
+        'detectedCardType',
+        'codeLanguage',
+        'keywords',
+        'extractedEntities',
+        'suggestedActions',
+      ],
+    };
+
+    const parts: Array<{ text?: string; inlineData?: { data: string; mimeType: string } }> = [];
+    if (imageBase64) {
+      parts.push({ inlineData: { data: imageBase64, mimeType } });
+    }
+    parts.push({
+      text: `Source Hint: ${sourceHint}\nInput Text:\n${rawText || '(Analyze the attached image/screenshot.)'}\n\nClassify this item into exactly ONE of the 12 OmniBoard taxonomy folders:\n${OMNI_TAXONOMY_FOLDERS.join(', ')}.\n\nExtract structured entities (e.g., Merchant/Total/Date for Receipts; URL/Domain for Links; Name/Email/Phone for Contacts; Street/City for Addresses; Language/Framework for Code; Course/Due Date for School; Service/Username for Passwords—ALWAYS masking the secret value itself). Recommend 2-4 Smart Actions.`,
+    });
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: { parts },
+      config: {
+        systemInstruction:
+          'You are the OmniBoard Smart Actions & Categorization Engine integrated into StudyTrack AI. Accurately classify text, URLs, receipts, contacts, addresses, code snippets, screenshots, images, AI chats, and meeting notes into the 12 taxonomy folders. For Passwords or credentials, ALWAYS set containsSensitiveSecret=true and mask raw secrets with •••••••• in formattedContent and extractedEntities.',
+        responseMimeType: 'application/json',
+        responseSchema: classifySchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? '{}');
+    const folder = OMNI_TAXONOMY_FOLDERS.includes(parsed.taxonomyFolder)
+      ? parsed.taxonomyFolder
+      : imageBase64
+        ? 'Screenshots'
+        : 'Work';
+
+    const cardType =
+      parsed.detectedCardType === 'code' ||
+      parsed.detectedCardType === 'checklist' ||
+      parsed.detectedCardType === 'flashcard' ||
+      parsed.detectedCardType === 'template'
+        ? parsed.detectedCardType
+        : folder === 'Code'
+          ? 'code'
+          : 'note';
+
+    const colorTagMap: Record<string, 'slate' | 'blue' | 'amber' | 'emerald' | 'rose'> = {
+      Work: 'blue',
+      School: 'emerald',
+      Code: 'slate',
+      Images: 'blue',
+      Receipts: 'amber',
+      Passwords: 'rose',
+      Links: 'blue',
+      Contacts: 'emerald',
+      Addresses: 'amber',
+      'Meeting Notes': 'blue',
+      Screenshots: 'slate',
+      'AI Chat': 'emerald',
+    };
+
+    const containsSensitiveSecret = Boolean(parsed.containsSensitiveSecret) || folder === 'Passwords';
+    let safeContent = String(parsed.formattedContent || rawText || parsed.summary || '').trim().slice(0, 11500);
+    if (containsSensitiveSecret) {
+      safeContent = safeContent.replace(
+        /(password|passcode|secret|api[_ -]?key|token)\s*[:=]\s*\S+/gi,
+        '$1: •••••••• (redacted)',
+      );
+    }
+
+    res.json({
+      taxonomyFolder: folder,
+      confidence: Math.max(50, Math.min(100, Math.round(Number(parsed.confidence) || 90))),
+      summary: String(parsed.summary || '').trim().slice(0, 600),
+      containsSensitiveSecret,
+      extractedEntities: Array.isArray(parsed.extractedEntities)
+        ? parsed.extractedEntities.slice(0, 10).map((e: Record<string, unknown>) => ({
+            label: String(e.label || 'Field').slice(0, 60),
+            value: containsSensitiveSecret && /pass|secret|token|key|pin/i.test(String(e.label || ''))
+              ? '•••••••• (redacted)'
+              : String(e.value || '').slice(0, 240),
+          }))
+        : [],
+      suggestedActions: Array.isArray(parsed.suggestedActions) && parsed.suggestedActions.length > 0
+        ? parsed.suggestedActions.slice(0, 4)
+        : [
+            {
+              id: 'save_to_folder',
+              label: `Save to ${folder}`,
+              description: `Store this structured card inside your ${folder} taxonomy folder.`,
+            },
+          ],
+      smartCard: {
+        courseCode: defaultCourseCode || 'AIL1001',
+        title: String(parsed.title || `${folder} Smart Capture`).trim().slice(0, 190),
+        cardType,
+        colorTag: colorTagMap[folder] || 'blue',
+        pinned: false,
+        content: safeContent,
+        codeLanguage: String(parsed.codeLanguage || (cardType === 'code' ? 'typescript' : 'text')).slice(0, 30),
+        codeSettings: {
+          theme: 'dark',
+          showLineNumbers: true,
+          wordWrap: true,
+          fontSize: 'md',
+        },
+        checklistItems: [],
+        keywords: Array.isArray(parsed.keywords)
+          ? Array.from(new Set([folder, ...parsed.keywords.map(String)])).slice(0, 10)
+          : [folder],
+        reminderAt: '',
+        sourceLabel: `Smart Actions · ${folder}`,
+        taxonomyFolder: folder,
+      },
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// Jira Cloud REST API v3 Export for Meeting Action Items (Strict Atlassian Cloud host allowlist)
+app.post('/api/integrations/jira/export', async (req: Request, res: Response) => {
+  try {
+    const rawDomain = String(req.body.jiraDomain || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/.*$/, '')
+      .toLowerCase();
+    const jiraEmail = String(req.body.jiraEmail || '').trim();
+    const jiraApiToken = String(req.body.jiraApiToken || '').trim();
+    const projectKey = String(req.body.projectKey || '').trim().toUpperCase();
+    const meetingTitle = String(req.body.meetingTitle || 'Meeting Action Item').trim().slice(0, 140);
+    const actionItems = Array.isArray(req.body.actionItems) ? req.body.actionItems.slice(0, 15) : [];
+
+    // Strict SSRF guard: allow only official Atlassian Jira Cloud hostnames
+    if (!/^[a-z0-9][a-z0-9-]{0,62}\.atlassian\.net$/.test(rawDomain)) {
+      res.status(400).json({
+        error: 'Enter a valid Jira Cloud site domain ending in .atlassian.net (e.g., your-team.atlassian.net).',
+      });
+      return;
+    }
+    if (!jiraEmail || !jiraEmail.includes('@') || !jiraApiToken) {
+      res.status(400).json({ error: 'Jira account email and session API token are required.' });
+      return;
+    }
+    if (!/^[A-Z][A-Z0-9_]{1,15}$/.test(projectKey)) {
+      res.status(400).json({ error: 'Enter a valid Jira Project Key (e.g., AI, PROJ, DEV).' });
+      return;
+    }
+    if (actionItems.length === 0) {
+      res.status(400).json({ error: 'Select at least one meeting action item to export to Jira.' });
+      return;
+    }
+
+    const authBasic = Buffer.from(`${jiraEmail}:${jiraApiToken}`).toString('base64');
+    const created: Array<{ actionId: string; issueKey: string; url: string }> = [];
+    const errors: string[] = [];
+
+    for (const item of actionItems) {
+      const actionText = String((item as Record<string, unknown>).text || '').trim().slice(0, 220);
+      const assignee = String((item as Record<string, unknown>).assignee || 'Unassigned').trim();
+      const dueDate = String((item as Record<string, unknown>).dueDate || 'TBD').trim();
+      const actionId = String((item as Record<string, unknown>).id || '');
+      if (!actionText) continue;
+
+      const jiraPayload = {
+        fields: {
+          project: { key: projectKey },
+          summary: actionText,
+          issuetype: { name: 'Task' },
+          description: {
+            type: 'doc',
+            version: 1,
+            content: [
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: `Synced from StudyTrack AI Meeting Assistant (${meetingTitle}). Assignee: ${assignee}. Target Due: ${dueDate}.`,
+                  },
+                ],
+              },
+            ],
+          },
+          ...(/^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? { duedate: dueDate } : {}),
+        },
+      };
+
+      const jiraResp = await fetch(`https://${rawDomain}/rest/api/3/issue`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authBasic}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(jiraPayload),
+      });
+
+      const respJson = (await jiraResp.json().catch(() => ({}))) as {
+        key?: string;
+        errorMessages?: string[];
+        errors?: Record<string, string>;
+      };
+      if (jiraResp.ok && respJson.key) {
+        created.push({
+          actionId,
+          issueKey: respJson.key,
+          url: `https://${rawDomain}/browse/${encodeURIComponent(respJson.key)}`,
+        });
+      } else {
+        const msg =
+          respJson.errorMessages?.[0] ||
+          Object.values(respJson.errors || {})[0] ||
+          `Jira returned HTTP ${jiraResp.status}`;
+        errors.push(`"${actionText.slice(0, 40)}": ${msg}`);
+      }
+    }
+
+    if (created.length === 0) {
+      res.status(400).json({ error: errors[0] || 'Jira rejected issue creation. Check credentials and project key.' });
+      return;
+    }
+
+    res.json({ created, errors });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Could not reach Jira Cloud API.',
+    });
+  }
+});
+
 // Download ready-to-load Manifest V3 Chrome Extension ZIP configured for this app origin
 app.get('/api/extension/download.zip', (req: Request, res: Response) => {
   try {
@@ -4370,6 +5934,1146 @@ app.get('/api/extension/download.zip', (req: Request, res: Response) => {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Could not package Chrome Extension ZIP.',
     });
+  }
+});
+
+// ============================================================================
+// UNIVERSAL VISUALIZER & EXPLODABLE 3D DIGITAL TWIN ENGINE
+// ============================================================================
+
+const VALID_TWIN_SHAPES = new Set([
+  'core_cube',
+  'layered_slab',
+  'cylinder_node',
+  'sphere_hub',
+  'torus_ring',
+  'prism_tower',
+  'capsule_module',
+  'hex_shield',
+]);
+
+function isPrivateOrDisallowedIp(ip: string): boolean {
+  const normalized = ip.trim().toLowerCase();
+  if (normalized.startsWith('::ffff:')) {
+    return isPrivateOrDisallowedIp(normalized.slice(7));
+  }
+  const ipVersion = net.isIP(normalized);
+  if (ipVersion === 4) {
+    const parts = normalized.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+  if (ipVersion === 6) {
+    if (normalized === '::1' || normalized === '::') return true;
+    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true; // ULA
+    if (
+      normalized.startsWith('fe8') ||
+      normalized.startsWith('fe9') ||
+      normalized.startsWith('fea') ||
+      normalized.startsWith('feb')
+    ) {
+      return true; // link-local
+    }
+    if (normalized.startsWith('ff')) return true; // multicast
+    return false;
+  }
+  return true;
+}
+
+async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error('Please enter a valid web link starting with https:// or http://.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only public http:// or https:// web links can be visualized.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Links containing embedded credentials are not allowed.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    throw new Error('Local or private network links cannot be fetched.');
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrDisallowedIp(host)) {
+      throw new Error('Private or reserved IP addresses cannot be fetched.');
+    }
+    return parsed;
+  }
+  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  if (!records.length) {
+    throw new Error('Could not resolve that website address. Please check the link.');
+  }
+  for (const rec of records) {
+    if (isPrivateOrDisallowedIp(rec.address)) {
+      throw new Error('That link resolves to a private network address and was blocked for safety.');
+    }
+  }
+  return parsed;
+}
+
+function htmlToReadablePlainText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<\/?(p|div|section|article|li|h[1-6]|br|tr|pre|code)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+async function fetchSafePublicUrlText(rawUrl: string): Promise<{ finalUrl: string; title: string; text: string }> {
+  let currentUrl = await assertSafePublicUrl(rawUrl);
+  let response: globalThis.Response | null = null;
+
+  for (let hop = 0; hop < 4; hop += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'StudyTrackAI-Visualizer/1.0 (+public-study-reader)',
+          Accept: 'text/html,text/plain,application/json,text/markdown;q=0.9,*/*;q=0.5',
+        },
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location) throw new Error('The link redirected without a destination.');
+        const nextUrl = new URL(location, currentUrl);
+        currentUrl = await assertSafePublicUrl(nextUrl.toString());
+        continue;
+      }
+      response = resp;
+      break;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (!response) {
+    throw new Error('Too many redirects while loading that link.');
+  }
+  if (!response.ok) {
+    throw new Error(`Could not load link (HTTP ${response.status}).`);
+  }
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (
+    contentType &&
+    !contentType.includes('text/') &&
+    !contentType.includes('application/json') &&
+    !contentType.includes('application/xml') &&
+    !contentType.includes('application/xhtml')
+  ) {
+    throw new Error('That link points to a binary file rather than a readable webpage. Try downloading and uploading the file directly.');
+  }
+
+  const MAX_BYTES = 512 * 1024;
+  const reader = response.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  if (reader) {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        const remaining = MAX_BYTES - total;
+        if (remaining <= 0) break;
+        chunks.push(value.byteLength > remaining ? value.subarray(0, remaining) : value);
+        total += Math.min(value.byteLength, remaining);
+        if (total >= MAX_BYTES) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+      }
+    }
+  }
+  const rawBody = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+  const titleMatch = rawBody.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const pageTitle = titleMatch
+    ? htmlToReadablePlainText(titleMatch[1]).slice(0, 120)
+    : currentUrl.hostname;
+  const plainText = contentType.includes('text/plain') || contentType.includes('application/json')
+    ? rawBody.trim()
+    : htmlToReadablePlainText(rawBody);
+
+  if (plainText.length < 40) {
+    throw new Error('Could not extract enough readable text from that link (the page may require sign-in or JavaScript). Copy-paste the text or upload a PDF instead.');
+  }
+
+  return {
+    finalUrl: currentUrl.toString(),
+    title: pageTitle || currentUrl.hostname,
+    text: plainText.slice(0, 45000),
+  };
+}
+
+function clampNum(v: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Number(n.toFixed(2))));
+}
+
+function sanitizeHexColor(v: unknown, fallback: string): string {
+  const s = String(v || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+}
+
+const DEFAULT_TWIN_PALETTE = [
+  '#0ea5e9',
+  '#8b5cf6',
+  '#10b981',
+  '#f59e0b',
+  '#ec4899',
+  '#06b6d4',
+  '#6366f1',
+  '#f97316',
+  '#14b8a6',
+];
+
+function sanitizeTwinBlueprint(raw: unknown, fallbackTitle: string) {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rawParts = Array.isArray(obj.parts) ? obj.parts.slice(0, 12) : [];
+
+  const parts = rawParts.map((item, idx) => {
+    const p = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const angle = (idx / Math.max(1, rawParts.length)) * Math.PI * 2;
+    const defaultPos: [number, number, number] =
+      idx === 0
+        ? [0, 1.8, 0]
+        : [
+            Number((Math.cos(angle) * 1.45).toFixed(2)),
+            Number((1.05 + (idx % 3) * 0.85).toFixed(2)),
+            Number((Math.sin(angle) * 1.45).toFixed(2)),
+          ];
+
+    const posArr = Array.isArray(p.position) ? p.position : defaultPos;
+    const px = clampNum(posArr[0], -3.0, 3.0, defaultPos[0]);
+    const py = clampNum(posArr[1], 0.55, 4.4, defaultPos[1]);
+    const pz = clampNum(posArr[2], -3.0, 3.0, defaultPos[2]);
+
+    const expArr = Array.isArray(p.explodedOffset) ? p.explodedOffset : [];
+    let ex = clampNum(expArr[0], -3.6, 3.6, Number((Math.cos(angle) * 2.1).toFixed(2)));
+    let ey = clampNum(expArr[1], -0.4, 3.4, Number((0.45 + (idx % 4) * 0.55).toFixed(2)));
+    let ez = clampNum(expArr[2], -3.6, 3.6, Number((Math.sin(angle) * 2.1).toFixed(2)));
+
+    // Guarantee visible explosion separation for every part
+    const expMag = Math.hypot(ex, ey, ez);
+    if (expMag < 0.85) {
+      ex = Number((Math.cos(angle + 0.35) * 1.85).toFixed(2));
+      ey = Number((0.6 + (idx % 3) * 0.65).toFixed(2));
+      ez = Number((Math.sin(angle + 0.35) * 1.85).toFixed(2));
+    }
+
+    const scaleArr = Array.isArray(p.scale) ? p.scale : [1, 1, 1];
+    const sx = clampNum(scaleArr[0], 0.5, 2.0, 1);
+    const sy = clampNum(scaleArr[1], 0.45, 2.0, 1);
+    const sz = clampNum(scaleArr[2], 0.5, 2.0, 1);
+
+    const rawShape = String(p.shape || '').trim();
+    const shape = VALID_TWIN_SHAPES.has(rawShape)
+      ? rawShape
+      : Array.from(VALID_TWIN_SHAPES)[idx % VALID_TWIN_SHAPES.size];
+
+    const colorHex = sanitizeHexColor(p.colorHex, DEFAULT_TWIN_PALETTE[idx % DEFAULT_TWIN_PALETTE.length]);
+    const accentHex = sanitizeHexColor(p.accentHex, '#eab308');
+
+    return {
+      id: String(p.id || `part-${idx + 1}`).trim() || `part-${idx + 1}`,
+      name: String(p.name || `Component ${idx + 1}`).trim().slice(0, 72),
+      role: String(p.role || 'System Component').trim().slice(0, 90),
+      layer: String(p.layer || (idx === 0 ? 'Core' : 'Subsystem')).trim().slice(0, 48),
+      shape,
+      colorHex,
+      accentHex,
+      position: [px, py, pz] as [number, number, number],
+      explodedOffset: [ex, ey, ez] as [number, number, number],
+      scale: [sx, sy, sz] as [number, number, number],
+      plainEnglishExplanation: String(
+        p.plainEnglishExplanation || 'Core functional component inside this system model.',
+      ).trim(),
+      realWorldAnalogy: String(
+        p.realWorldAnalogy || 'Works like a specialized station in an assembly line.',
+      ).trim(),
+      formulaOrCode: p.formulaOrCode ? String(p.formulaOrCode).trim() : undefined,
+      keyFacts: Array.isArray(p.keyFacts)
+        ? p.keyFacts.map((f) => String(f).trim()).filter(Boolean).slice(0, 4)
+        : [],
+    };
+  });
+
+  const validIds = new Set(parts.map((p) => p.id));
+  const rawConns = Array.isArray(obj.connections) ? obj.connections.slice(0, 18) : [];
+  const connections = rawConns
+    .map((item) => {
+      const c = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      return {
+        fromPartId: String(c.fromPartId || '').trim(),
+        toPartId: String(c.toPartId || '').trim(),
+        label: String(c.label || 'Data Flow').trim().slice(0, 64),
+        colorHex: sanitizeHexColor(c.colorHex, '#38bdf8'),
+      };
+    })
+    .filter((c) => validIds.has(c.fromPartId) && validIds.has(c.toPartId) && c.fromPartId !== c.toPartId);
+
+  // Ensure at least sequential links if model returned none
+  if (connections.length === 0 && parts.length > 1) {
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      connections.push({
+        fromPartId: parts[i].id,
+        toPartId: parts[i + 1].id,
+        label: 'Connects to',
+        colorHex: parts[i].colorHex,
+      });
+    }
+  }
+
+  return {
+    title: String(obj.title || fallbackTitle || 'Interactive 3D Digital Twin').trim().slice(0, 110),
+    subtitle: String(
+      obj.subtitle || 'Explodable multi-part 3D architecture built for visual learners',
+    ).trim().slice(0, 150),
+    domainTag: String(obj.domainTag || 'Visual Digital Twin').trim().slice(0, 48),
+    systemOverview: String(
+      obj.systemOverview || 'Explore each component by orbiting, clicking parts, or sliding into Exploded View.',
+    ).trim(),
+    assemblyTip: String(
+      obj.assemblyTip || 'Drag the Explode slider to separate layers and inspect internal connections.',
+    ).trim(),
+    parts,
+    connections,
+    iterationNote: obj.iterationNote ? String(obj.iterationNote).trim() : undefined,
+  };
+}
+
+const twin3dSchema = {
+  type: Type.OBJECT,
+  properties: {
+    title: { type: Type.STRING },
+    subtitle: { type: Type.STRING },
+    domainTag: { type: Type.STRING },
+    systemOverview: { type: Type.STRING },
+    assemblyTip: { type: Type.STRING },
+    parts: {
+      type: Type.ARRAY,
+      description: '5 to 9 distinct interlocking 3D parts forming a meaningful composite physical/architectural twin.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          name: { type: Type.STRING },
+          role: { type: Type.STRING },
+          layer: { type: Type.STRING },
+          shape: {
+            type: Type.STRING,
+            enum: [
+              'core_cube',
+              'layered_slab',
+              'cylinder_node',
+              'sphere_hub',
+              'torus_ring',
+              'prism_tower',
+              'capsule_module',
+              'hex_shield',
+            ],
+          },
+          colorHex: { type: Type.STRING, description: 'Rich vivid hex color like #0ea5e9, #8b5cf6, #10b981, #f59e0b' },
+          accentHex: { type: Type.STRING, description: 'Metallic/gold/cyan rim hex like #eab308 or #38bdf8' },
+          position: {
+            type: Type.ARRAY,
+            items: { type: Type.NUMBER },
+            description: '[x, y, z] assembled coordinates. Keep x,z in [-2.2, 2.2] and y in [0.7, 3.8] so parts sit compactly together when assembled.',
+          },
+          explodedOffset: {
+            type: Type.ARRAY,
+            items: { type: Type.NUMBER },
+            description: '[dx, dy, dz] displacement added at 100% Exploded View so every part spreads cleanly outward/upward without colliding (magnitudes 1.4 to 3.2).',
+          },
+          scale: {
+            type: Type.ARRAY,
+            items: { type: Type.NUMBER },
+            description: '[sx, sy, sz] proportional scale between 0.65 and 1.65.',
+          },
+          plainEnglishExplanation: { type: Type.STRING },
+          realWorldAnalogy: { type: Type.STRING },
+          formulaOrCode: { type: Type.STRING },
+          keyFacts: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: [
+          'id',
+          'name',
+          'role',
+          'layer',
+          'shape',
+          'colorHex',
+          'position',
+          'explodedOffset',
+          'scale',
+          'plainEnglishExplanation',
+          'realWorldAnalogy',
+          'keyFacts',
+        ],
+      },
+    },
+    connections: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          fromPartId: { type: Type.STRING },
+          toPartId: { type: Type.STRING },
+          label: { type: Type.STRING },
+          colorHex: { type: Type.STRING },
+        },
+        required: ['fromPartId', 'toPartId', 'label'],
+      },
+    },
+  },
+  required: ['title', 'subtitle', 'domainTag', 'systemOverview', 'assemblyTip', 'parts', 'connections'],
+};
+
+app.post('/api/visualize/build', upload.single('file'), async (req: Request, res: Response) => {
+  const file = req.file;
+  let remoteFileName: string | undefined;
+
+  try {
+    const sourceTitle = String(req.body.sourceTitle || '').trim();
+    const courseCode = String(req.body.courseCode || 'VISUAL').trim() || 'VISUAL';
+    const sourceUrl = String(req.body.sourceUrl || '').trim();
+    let sourceText = String(req.body.sourceText || '').trim();
+    let sourceLabel = sourceTitle || 'Custom Visualization';
+
+    if (sourceUrl && !file) {
+      const fetched = await fetchSafePublicUrlText(sourceUrl);
+      sourceText = `Web Source URL: ${fetched.finalUrl}\nPage Title: ${fetched.title}\n\n${fetched.text}`;
+      sourceLabel = sourceTitle || fetched.title || fetched.finalUrl;
+    }
+
+    if (!file && sourceText.length < 15) {
+      res.status(400).json({
+        error: 'Upload a document/PDF/image, paste a public web link, pick a StudyTrack item, or enter at least a few words to visualize.',
+      });
+      return;
+    }
+
+    const packSchema = {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        sourceSummary: { type: Type.STRING },
+        twin3d: twin3dSchema,
+        poster: {
+          type: Type.OBJECT,
+          properties: {
+            headline: { type: Type.STRING },
+            tagline: { type: Type.STRING },
+            courseLabel: { type: Type.STRING },
+            bigIdea: { type: Type.STRING },
+            pillars: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  keyFormulaOrCode: { type: Type.STRING },
+                },
+                required: ['title', 'summary'],
+              },
+            },
+            memoryHooks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  term: { type: Type.STRING },
+                  hook: { type: Type.STRING },
+                },
+                required: ['term', 'hook'],
+              },
+            },
+            workedExample: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                codeOrMath: { type: Type.STRING },
+              },
+              required: ['title', 'steps'],
+            },
+            homeworkSpotlight: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ['headline', 'tagline', 'courseLabel', 'bigIdea', 'pillars', 'memoryHooks', 'workedExample', 'homeworkSpotlight'],
+        },
+        diagram: {
+          type: Type.OBJECT,
+          properties: {
+            headline: { type: Type.STRING },
+            caption: { type: Type.STRING },
+            nodes: {
+              type: Type.ARRAY,
+              description: '5 to 8 concise architecture/concept flow nodes distributed across stages 0, 1, 2, 3.',
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING },
+                  label: { type: Type.STRING },
+                  sublabel: { type: Type.STRING },
+                  stage: { type: Type.INTEGER },
+                  accentHex: { type: Type.STRING },
+                },
+                required: ['id', 'label', 'sublabel', 'stage', 'accentHex'],
+              },
+            },
+            edges: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  fromId: { type: Type.STRING },
+                  toId: { type: Type.STRING },
+                  label: { type: Type.STRING },
+                },
+                required: ['fromId', 'toId', 'label'],
+              },
+            },
+          },
+          required: ['headline', 'caption', 'nodes', 'edges'],
+        },
+        mindMap: {
+          type: Type.OBJECT,
+          properties: {
+            rootTitle: { type: Type.STRING },
+            rootSummary: { type: Type.STRING },
+            branches: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                  courseCode: { type: Type.STRING },
+                  children: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        label: { type: Type.STRING },
+                        detail: { type: Type.STRING },
+                      },
+                      required: ['label', 'detail'],
+                    },
+                  },
+                },
+                required: ['title', 'summary', 'courseCode', 'children'],
+              },
+            },
+          },
+          required: ['rootTitle', 'rootSummary', 'branches'],
+        },
+      },
+      required: ['title', 'sourceSummary', 'twin3d', 'poster', 'diagram', 'mindMap'],
+    };
+
+    const systemInstruction =
+      `You are a Visual Learning Architect & 3D Digital Twin Designer helping a visual-learner AI/CS student deeply understand any PDF, note, webpage, or concept.
+Design FOUR synchronized visual study outputs from the source material:
+1. twin3d: A Grid 360-style Explodable 3D Digital Twin made of 6 to 8 distinct interlocking parts (using varied shapes like core_cube, layered_slab, cylinder_node, sphere_hub, torus_ring, prism_tower, capsule_module, hex_shield).
+   - Assembled positions must form a cohesive, compact multi-layer 3D assembly centered around (0, 2.0, 0).
+   - Every part MUST have a distinct outward/vertical explodedOffset vector (magnitude 1.5–3.0) so that sliding Explode to 100% reveals every internal layer cleanly like a CAD exploded assembly!
+   - Every part needs crystal-clear plain-English explanations, memorable real-world analogies, key facts, and formulas/code when relevant.
+2. poster: A high-impact NotebookLM-style Visual Study Poster (big idea, 3-4 core pillars, memory hooks, worked example, action takeaways).
+3. diagram: A clean 4-stage visual flow diagram (stages 0 to 3) with 6-8 nodes and labeled directional arrows suitable for PNG/SVG image export.
+4. mindMap: A structured branching Mind Map.${LATEX_GUIDANCE}`;
+
+    const promptText = `Course / Context: ${courseCode}\nTitle Hint: ${sourceLabel}\n\nTransform this study source into a complete Visual Learning Pack with an Explodable 3D Digital Twin, Visual Study Poster, Exportable Flow Diagram, and Mind Map.`;
+
+    let responseText = '';
+
+    if (file) {
+      sourceLabel = sourceTitle || file.originalname;
+      const ext = path.extname(file.originalname).toLowerCase();
+      const mimeType = guessMimeType(file.path, file.originalname, file.mimetype);
+      const isPdf = ext === '.pdf' || mimeType === 'application/pdf';
+      const isImage = mimeType.startsWith('image/');
+
+      if (isPdf || isImage) {
+        if (file.size <= 14 * 1024 * 1024) {
+          const base64Data = fs.readFileSync(file.path).toString('base64');
+          const response = await ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: {
+              parts: [
+                { inlineData: { mimeType, data: base64Data } },
+                { text: `${promptText}\nFilename: ${file.originalname}${sourceText ? `\nExtra user notes: ${sourceText.slice(0, 6000)}` : ''}` },
+              ],
+            },
+            config: {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              responseSchema: packSchema,
+            },
+          });
+          responseText = response.text ?? '';
+        } else {
+          const uploaded = await ai.files.upload({
+            file: file.path,
+            config: { mimeType, displayName: file.originalname },
+          });
+          remoteFileName = uploaded.name;
+          const filePart = createPartFromUri(uploaded.uri ?? '', mimeType);
+          const response = await ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: {
+              parts: [
+                filePart,
+                { text: `${promptText}\nFilename: ${file.originalname}` },
+              ],
+            },
+            config: {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              responseSchema: packSchema,
+            },
+          });
+          responseText = response.text ?? '';
+        }
+      } else {
+        let rawContent = fs.readFileSync(file.path, 'utf8');
+        if (ext === '.ipynb') {
+          rawContent = extractIpynbText(rawContent);
+        }
+        const combined = `${rawContent.slice(0, 65000)}${sourceText ? `\n\nAdditional Notes:\n${sourceText.slice(0, 6000)}` : ''}`;
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `${promptText}\nFilename: ${file.originalname}\n\nDocument Content:\n${combined}`,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: packSchema,
+          },
+        });
+        responseText = response.text ?? '';
+      }
+    } else {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `${promptText}\n\nSource Material:\n${sourceText.slice(0, 65000)}`,
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: packSchema,
+        },
+      });
+      responseText = response.text ?? '';
+    }
+
+    const parsed = JSON.parse(responseText || '{}') as Record<string, unknown>;
+    const finalTitle = String(parsed.title || sourceLabel || 'Visual Study Pack').trim();
+    const twin3d = sanitizeTwinBlueprint(parsed.twin3d, finalTitle);
+
+    const rawDiagram = (parsed.diagram && typeof parsed.diagram === 'object'
+      ? parsed.diagram
+      : {}) as Record<string, unknown>;
+    const rawNodes = Array.isArray(rawDiagram.nodes) ? rawDiagram.nodes.slice(0, 10) : [];
+    const diagramNodes = rawNodes.map((n, idx) => {
+      const node = (n && typeof n === 'object' ? n : {}) as Record<string, unknown>;
+      return {
+        id: String(node.id || `n${idx + 1}`).trim(),
+        label: String(node.label || `Step ${idx + 1}`).trim().slice(0, 44),
+        sublabel: String(node.sublabel || '').trim().slice(0, 72),
+        stage: Math.max(0, Math.min(3, Math.round(Number(node.stage ?? idx % 4) || 0))),
+        accentHex: sanitizeHexColor(node.accentHex, DEFAULT_TWIN_PALETTE[idx % DEFAULT_TWIN_PALETTE.length]),
+      };
+    });
+    const diagramNodeIds = new Set(diagramNodes.map((n) => n.id));
+    const diagramEdges = (Array.isArray(rawDiagram.edges) ? rawDiagram.edges.slice(0, 14) : [])
+      .map((e) => {
+        const edge = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
+        return {
+          fromId: String(edge.fromId || '').trim(),
+          toId: String(edge.toId || '').trim(),
+          label: String(edge.label || '').trim().slice(0, 32),
+        };
+      })
+      .filter((e) => diagramNodeIds.has(e.fromId) && diagramNodeIds.has(e.toId) && e.fromId !== e.toId);
+
+    res.json({
+      title: finalTitle,
+      courseCode,
+      sourceLabel,
+      sourceSummary: String(parsed.sourceSummary || twin3d.systemOverview).trim(),
+      twin3d,
+      poster: parsed.poster || {
+        headline: finalTitle,
+        tagline: twin3d.subtitle,
+        courseLabel: courseCode,
+        bigIdea: twin3d.systemOverview,
+        pillars: twin3d.parts.slice(0, 4).map((p) => ({
+          title: p.name,
+          summary: p.plainEnglishExplanation,
+          keyFormulaOrCode: p.formulaOrCode,
+        })),
+        memoryHooks: twin3d.parts.slice(0, 4).map((p) => ({
+          term: p.name,
+          hook: p.realWorldAnalogy,
+        })),
+        workedExample: {
+          title: `Walking Through ${finalTitle}`,
+          steps: twin3d.parts.slice(0, 4).map((p) => `${p.name}: ${p.role}`),
+        },
+        homeworkSpotlight: ['Explode the 3D Digital Twin to inspect every layer and connection.'],
+      },
+      diagram: {
+        headline: String(rawDiagram.headline || `${finalTitle} — Visual Architecture`).trim(),
+        caption: String(rawDiagram.caption || twin3d.subtitle).trim(),
+        nodes: diagramNodes,
+        edges: diagramEdges,
+      },
+      mindMap: parsed.mindMap || {
+        rootTitle: finalTitle,
+        rootSummary: twin3d.systemOverview,
+        branches: twin3d.parts.slice(0, 5).map((p) => ({
+          title: p.name,
+          summary: p.role,
+          courseCode,
+          children: p.keyFacts.map((f) => ({ label: p.layer, detail: f })),
+        })),
+      },
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    const isClientErr =
+      err instanceof Error &&
+      /valid web link|private|localhost|redirect|binary file|readable text|Upload a document/i.test(err.message);
+    res.status(isClientErr ? 400 : gErr.status).json({
+      error: isClientErr && err instanceof Error ? err.message : gErr.message,
+    });
+  } finally {
+    safeUnlink(file?.path);
+    if (remoteFileName) {
+      await ai.files.delete({ name: remoteFileName }).catch(() => {});
+    }
+  }
+});
+
+// Live Grid 360-Style 3D Digital Twin Iterator — evolve parts, layers, geometry, colors & explanations
+app.post('/api/visualize/iterate-3d', async (req: Request, res: Response) => {
+  try {
+    const currentTwin = req.body.currentTwin;
+    const instruction = String(req.body.instruction || '').trim();
+    const selectedPartId = String(req.body.selectedPartId || '').trim();
+    const sourceContext = String(req.body.sourceContext || '').trim();
+
+    if (!currentTwin || typeof currentTwin !== 'object') {
+      res.status(400).json({ error: 'No active 3D Digital Twin model provided to iterate on.' });
+      return;
+    }
+    if (!instruction) {
+      res.status(400).json({ error: 'Tell the 3D Twin Designer what you want to add, split, rearrange, or highlight.' });
+      return;
+    }
+
+    const iterateSchema = {
+      type: Type.OBJECT,
+      properties: {
+        changeSummary: {
+          type: Type.STRING,
+          description: '1-2 concise sentences summarizing exactly what changed in the 3D Digital Twin.',
+        },
+        twin3d: twin3dSchema,
+      },
+      required: ['changeSummary', 'twin3d'],
+    };
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `Current 3D Digital Twin JSON:\n${JSON.stringify(currentTwin).slice(0, 28000)}\n\nCurrently Selected Part ID: ${selectedPartId || 'None'}\nSource Context: ${sourceContext.slice(0, 6000)}\n\nStudent's Iteration Request: "${instruction.slice(0, 1200)}"\n\nUpdate the 3D Digital Twin to fulfill the student's request precisely. Keep 5-11 well-proportioned parts, maintain clear assembled coordinates and wide non-overlapping explodedOffset vectors, update connections, and enrich plain-English explanations & analogies.`,
+      config: {
+        systemInstruction:
+          `You are an interactive 3D Digital Twin Architect (Grid 360 style). Evolve an existing explodable 3D educational model in response to live student prompts—adding sub-components, splitting layers, rearranging geometry (e.g., vertical stack, radial orbit, linear pipeline), highlighting bottlenecks/key concepts, or deepening explanations.${LATEX_GUIDANCE}`,
+        responseMimeType: 'application/json',
+        responseSchema: iterateSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}') as Record<string, unknown>;
+    const updatedTwin = sanitizeTwinBlueprint(
+      parsed.twin3d,
+      String((currentTwin as Record<string, unknown>).title || 'Interactive 3D Twin'),
+    );
+    const changeSummary = String(
+      parsed.changeSummary || `Updated 3D Digital Twin based on: "${instruction.slice(0, 80)}"`,
+    ).trim();
+    updatedTwin.iterationNote = changeSummary;
+
+    res.json({
+      changeSummary,
+      twin3d: updatedTwin,
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// ============================================================================
+// QUIZLET-INSPIRED INSTANT STUDY SET FORGE & OPTIMAL STUDY GUIDE ENGINE
+// ============================================================================
+
+const optimalStudyGuideSchema = {
+  type: Type.OBJECT,
+  properties: {
+    bestStrategy: {
+      type: Type.STRING,
+      enum: ['cornell', 'feynman_visual', 'comparison_matrix', 'step_playbook', 'concept_hierarchy'],
+      description:
+        'Pick the SINGLE best study guide strategy to learn THIS specific topic the neatest and quickest way.',
+    },
+    strategyLabel: {
+      type: Type.STRING,
+      description: 'Human-readable name of the chosen strategy, e.g., "Step-by-Step Algorithm Playbook" or "Feynman Visual Analogy Guide".',
+    },
+    whyBestForTopic: {
+      type: Type.STRING,
+      description: '2 concise sentences explaining WHY this exact format is the neatest and fastest way to master this topic.',
+    },
+    estimatedStudyMinutes: {
+      type: Type.INTEGER,
+      description: 'Realistic focused review time in minutes (5 to 60).',
+    },
+    quickSummary: {
+      type: Type.STRING,
+      description: 'Crystal-clear 2-3 sentence executive takeaway for fast recall.',
+    },
+    sections: {
+      type: Type.ARRAY,
+      description: '4 to 7 neatly structured study guide sections matched to the chosen strategy.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          heading: { type: Type.STRING },
+          cueOrKey: { type: Type.STRING, description: 'Short cue question, step label, or memory anchor.' },
+          content: { type: Type.STRING },
+          exampleOrFormula: { type: Type.STRING },
+        },
+        required: ['heading', 'cueOrKey', 'content'],
+      },
+    },
+    comparisonTable: {
+      type: Type.ARRAY,
+      description: 'Optional 3-6 row quick-reference comparison table when concepts contrast with each other.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          item: { type: Type.STRING },
+          keyTrait: { type: Type.STRING },
+          whenToUse: { type: Type.STRING },
+        },
+        required: ['item', 'keyTrait', 'whenToUse'],
+      },
+    },
+    commonMistakes: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '3-4 exam traps or common misconceptions to avoid.',
+    },
+    memoryShortcuts: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '3-4 quick mnemonics, visual hooks, or rules of thumb.',
+    },
+  },
+  required: [
+    'bestStrategy',
+    'strategyLabel',
+    'whyBestForTopic',
+    'estimatedStudyMinutes',
+    'quickSummary',
+    'sections',
+    'commonMistakes',
+    'memoryShortcuts',
+  ],
+};
+
+app.post('/api/study-sets/generate', upload.single('file'), async (req: Request, res: Response) => {
+  const file = req.file;
+  let remoteFileName: string | undefined;
+
+  try {
+    const requestedTitle = String(req.body.title || '').trim();
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim() || 'GENERAL';
+    const sourceType = String(req.body.sourceType || 'Typed Notes').trim() || 'Typed Notes';
+    const rawText = String(req.body.text || '').trim();
+
+    if (!file && rawText.length < 15) {
+      res.status(400).json({
+        error: 'Provide live dictated notes, typed notes, an audio recording, a handwritten photo, or a PDF/document to forge a study set.',
+      });
+      return;
+    }
+
+    const studySetSchema = {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        extractedNotesSummary: {
+          type: Type.STRING,
+          description: 'Clean condensed study notes extracted from the audio, handwriting, PDF, or typed input (up to 2000 chars).',
+        },
+        optimalGuide: optimalStudyGuideSchema,
+        cards: {
+          type: Type.ARRAY,
+          description: '8 to 14 crisp, high-yield flashcards ideal for SM-2 spaced repetition AND a fast term-to-definition Match Game (keep terms <= 70 chars and definitions concise & unmistakable).',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              term: { type: Type.STRING },
+              definition: { type: Type.STRING },
+              hint: { type: Type.STRING },
+              exampleOrFormula: { type: Type.STRING },
+            },
+            required: ['id', 'term', 'definition', 'hint'],
+          },
+        },
+        practiceTest: {
+          type: Type.ARRAY,
+          description: '8 mixed practice exam questions: 4 mcq, 2 true_false, and 2 written recall questions.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              kind: { type: Type.STRING, enum: ['mcq', 'true_false', 'written'] },
+              prompt: { type: Type.STRING },
+              options: { type: Type.ARRAY, items: { type: Type.STRING } },
+              correctIndex: { type: Type.INTEGER },
+              correctBoolean: { type: Type.BOOLEAN },
+              expectedAnswer: { type: Type.STRING },
+              explanation: { type: Type.STRING },
+            },
+            required: ['id', 'kind', 'prompt', 'expectedAnswer', 'explanation'],
+          },
+        },
+      },
+      required: ['title', 'extractedNotesSummary', 'optimalGuide', 'cards', 'practiceTest'],
+    };
+
+    const systemInstruction =
+      `You are an expert Study Coach & Quizlet-style Learning Designer helping a visual AI/CS student turn ANY raw input (live class voice dictation, recorded lecture audio, handwritten notes photo, PDF slides, or typed notes) into instant, ultra-clean study materials.
+1. First, analyze the topic's structure and select the SINGLE BEST study guide strategy from [cornell, feynman_visual, comparison_matrix, step_playbook, concept_hierarchy] that teaches THIS topic in the neatest, quickest way—explicitly explain why that method beats generic notes for this topic!
+2. Create 8-14 crystal-clear flashcards with punchy terms and distinct definitions so they work seamlessly for BOTH spaced repetition (SM-2) AND timed tile-matching games.
+3. Build an 8-question mixed Practice Test (4 multiple-choice with 4 options + correctIndex 0-3, 2 true/false with correctBoolean, and 2 concise written recall questions).${LATEX_GUIDANCE}`;
+
+    const promptText = `Course: ${courseCode}\nSource Type: ${sourceType}\nTitle Hint: ${requestedTitle || 'Auto-detect crisp study title'}\n\nTransform this input into an Optimal Study Guide, SM-2 Flashcard Deck, and Mixed Practice Test.`;
+
+    let responseText = '';
+
+    if (file) {
+      const ext = path.extname(file.originalname).toLowerCase();
+      const mimeType = guessMimeType(file.path, file.originalname, file.mimetype);
+      const isBinaryMultimodal =
+        ext === '.pdf' ||
+        mimeType === 'application/pdf' ||
+        mimeType.startsWith('image/') ||
+        mimeType.startsWith('audio/') ||
+        mimeType.startsWith('video/');
+
+      if (isBinaryMultimodal) {
+        if (file.size <= 14 * 1024 * 1024) {
+          const base64Data = fs.readFileSync(file.path).toString('base64');
+          const response = await ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: {
+              parts: [
+                { inlineData: { mimeType, data: base64Data } },
+                {
+                  text: `${promptText}\nFilename: ${file.originalname}${rawText ? `\nExtra student notes:\n${rawText.slice(0, 6000)}` : ''}`,
+                },
+              ],
+            },
+            config: {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              responseSchema: studySetSchema,
+            },
+          });
+          responseText = response.text ?? '';
+        } else {
+          const uploaded = await ai.files.upload({
+            file: file.path,
+            config: { mimeType, displayName: file.originalname },
+          });
+          remoteFileName = uploaded.name;
+          const filePart = createPartFromUri(uploaded.uri ?? '', mimeType);
+          const response = await ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: {
+              parts: [
+                filePart,
+                { text: `${promptText}\nFilename: ${file.originalname}` },
+              ],
+            },
+            config: {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              responseSchema: studySetSchema,
+            },
+          });
+          responseText = response.text ?? '';
+        }
+      } else {
+        let content = fs.readFileSync(file.path, 'utf8');
+        if (ext === '.ipynb') content = extractIpynbText(content);
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `${promptText}\nFilename: ${file.originalname}\n\nNotes Content:\n${content.slice(0, 65000)}`,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: studySetSchema,
+          },
+        });
+        responseText = response.text ?? '';
+      }
+    } else {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `${promptText}\n\nStudent Notes / Live Dictation:\n${rawText.slice(0, 65000)}`,
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: studySetSchema,
+        },
+      });
+      responseText = response.text ?? '';
+    }
+
+    const parsed = JSON.parse(responseText || '{}') as Record<string, unknown>;
+    const nowIso = new Date().toISOString();
+    const rawCards = Array.isArray(parsed.cards) ? parsed.cards : [];
+    const cards = rawCards.slice(0, 30).map((item, idx) => {
+      const c = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      return {
+        id: String(c.id || `card_${idx + 1}`).trim() || `card_${idx + 1}`,
+        term: String(c.term || `Key Concept ${idx + 1}`).trim(),
+        definition: String(c.definition || '').trim(),
+        hint: String(c.hint || 'Think about the core rule from the study guide.').trim(),
+        ...(c.exampleOrFormula ? { exampleOrFormula: String(c.exampleOrFormula).trim() } : {}),
+        easeFactor: 2.5,
+        intervalDays: 0,
+        repetitions: 0,
+        lapses: 0,
+        nextReviewAt: nowIso,
+      };
+    });
+
+    const rawQuestions = Array.isArray(parsed.practiceTest) ? parsed.practiceTest : [];
+    const practiceTest = rawQuestions.slice(0, 15).map((item, idx) => {
+      const q = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      const kind = q.kind === 'true_false' || q.kind === 'written' ? q.kind : 'mcq';
+      return {
+        id: String(q.id || `pq_${idx + 1}`).trim() || `pq_${idx + 1}`,
+        kind,
+        prompt: String(q.prompt || `Question ${idx + 1}`).trim(),
+        ...(kind === 'mcq' && Array.isArray(q.options)
+          ? { options: q.options.map(String).slice(0, 4) }
+          : {}),
+        ...(kind === 'mcq'
+          ? { correctIndex: Math.max(0, Math.min(3, Math.round(Number(q.correctIndex) || 0))) }
+          : {}),
+        ...(kind === 'true_false' ? { correctBoolean: Boolean(q.correctBoolean) } : {}),
+        expectedAnswer: String(q.expectedAnswer || '').trim(),
+        explanation: String(q.explanation || '').trim(),
+      };
+    });
+
+    res.json({
+      title: requestedTitle || String(parsed.title || file?.originalname || 'Instant Study Set').trim(),
+      courseCode,
+      sourceType,
+      sourceExcerpt: String(parsed.extractedNotesSummary || rawText).trim().slice(0, 5500),
+      optimalGuide: parsed.optimalGuide,
+      cards,
+      practiceTest,
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  } finally {
+    safeUnlink(file?.path);
+    if (remoteFileName) {
+      await ai.files.delete({ name: remoteFileName }).catch(() => {});
+    }
+  }
+});
+
+// Regenerate a Study Set's guide into another study format on demand
+app.post('/api/study-sets/guide-format', async (req: Request, res: Response) => {
+  try {
+    const title = String(req.body.title || 'Study Topic').trim();
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim();
+    const sourceExcerpt = String(req.body.sourceExcerpt || '').trim();
+    const targetStrategy = String(req.body.targetStrategy || 'cornell').trim();
+
+    if (!sourceExcerpt) {
+      res.status(400).json({ error: 'Missing topic content to reformat.' });
+      return;
+    }
+
+    const strategyDescriptions: Record<string, string> = {
+      cornell: 'Cornell Smart Notes (Cue Question -> Concise Answer + Bottom Synthesis)',
+      feynman_visual: 'Feynman Visual Analogy Guide (Explain like I am 12 + vivid everyday mental pictures)',
+      comparison_matrix: 'Side-by-Side Comparison Matrix (Contrast rules, tradeoffs, and when to use each)',
+      step_playbook: 'Step-by-Step Algorithm & Formula Playbook (Ordered recipe + worked steps)',
+      concept_hierarchy: 'Concept Hierarchy Cheat Sheet (Big Picture Tree -> Core Branches -> Key Facts)',
+    };
+
+    const targetDesc = strategyDescriptions[targetStrategy] || strategyDescriptions.cornell;
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `Topic: ${title} (${courseCode})\nTarget Study Guide Strategy: ${targetStrategy} — ${targetDesc}\n\nSource Material:\n${sourceExcerpt.slice(0, 12000)}\n\nBuild an ultra-clean, fast-to-study guide strictly formatted using "${targetStrategy}". Set bestStrategy to "${targetStrategy}".`,
+      config: {
+        systemInstruction: `You are a master Study Guide Designer. Reformat the study topic cleanly into the requested study strategy so the student can revise it neatly and quickly.${LATEX_GUIDANCE}`,
+        responseMimeType: 'application/json',
+        responseSchema: optimalStudyGuideSchema,
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    res.json({ optimalGuide: parsed });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
   }
 });
 

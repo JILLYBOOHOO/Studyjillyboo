@@ -26,17 +26,24 @@ import {
   Volume2,
   Wand2,
 } from 'lucide-react';
-import type { Course, SmartNoteCard } from '../types';
+import type {
+  Course,
+  LectureAnalysis,
+  MeetingRecord,
+  ModuleGuide,
+  SmartNoteCard,
+} from '../types';
 import { useAccessibility } from './AccessibilityContext';
 import { Google3DModelViewer } from './Google3DModelViewer';
 import { TiltCard3D } from './TiltCard3D';
+import { VisualizeAnythingStudio } from './VisualizeAnythingStudio';
 import {
   THREE_SCENE_PRESETS,
   type ThreeScenePresetId,
   VisualThreeScene,
 } from './VisualThreeScene';
 
-type LabSection = 'code' | 'three' | 'google3d' | 'github';
+type LabSection = 'visualize' | 'code' | 'three' | 'google3d' | 'github';
 type CodeLanguage = 'html' | 'javascript' | 'python';
 
 interface VisualStep {
@@ -65,6 +72,10 @@ interface GitHubFileEntry {
 
 interface VisualLabViewProps {
   courses: Course[];
+  notes?: SmartNoteCard[];
+  lectures?: LectureAnalysis[];
+  modules?: ModuleGuide[];
+  meetings?: MeetingRecord[];
   onSaveSmartNote: (note: Omit<SmartNoteCard, 'id' | 'createdAt'>) => Promise<string | void>;
 }
 
@@ -349,11 +360,18 @@ function buildHtmlPreviewDoc(language: CodeLanguage, code: string): string {
   return `${bridgeScript}\n${code}`;
 }
 
-export function VisualLabView({ courses, onSaveSmartNote }: VisualLabViewProps) {
+export function VisualLabView({
+  courses,
+  notes = [],
+  lectures = [],
+  modules = [],
+  meetings = [],
+  onSaveSmartNote,
+}: VisualLabViewProps) {
   const { announce, speak, sciFiMode } = useAccessibility();
 
   const labContainerRef = useRef<HTMLDivElement | null>(null);
-  const [section, setSection] = useState<LabSection>('code');
+  const [section, setSection] = useState<LabSection>('visualize');
   const [presetId, setPresetId] = useState<ThreeScenePresetId>('neural-network');
 
   // Code Editor state
@@ -792,6 +810,7 @@ export function VisualLabView({ courses, onSaveSmartNote }: VisualLabViewProps) 
   }, [githubFilter, repoInfo]);
 
   const tabItems: Array<{ id: LabSection; label: string; icon: typeof Code2 }> = [
+    { id: 'visualize', label: 'Visualize Anything & 3D Twin', icon: Sparkles },
     { id: 'code', label: 'Code & Live Preview', icon: Code2 },
     { id: 'three', label: '3D / WebXR VR & AR', icon: Glasses },
     { id: 'google3d', label: 'Google 3D & .GLB AR', icon: Box },
@@ -879,6 +898,27 @@ export function VisualLabView({ courses, onSaveSmartNote }: VisualLabViewProps) 
           })}
         </div>
       </div>
+
+      {/* SECTION 0: VISUALIZE ANYTHING & EXPLODABLE 3D DIGITAL TWIN */}
+      {section === 'visualize' && (
+        <VisualizeAnythingStudio
+          courses={courses}
+          notes={notes}
+          lectures={lectures}
+          modules={modules}
+          meetings={meetings}
+          onSaveSmartNote={onSaveSmartNote}
+          onExportToGoogleViewer={(url, title, description) => {
+            registerBlobUrl(url);
+            setGlbUrl(url);
+            setGlbTitle(title);
+            setGlbDescription(description);
+            setGlbSourceLabel('Explodable 3D Twin .GLB');
+            setSection('google3d');
+            announce(`Exported ${title} to Google 3D and AR Viewer.`);
+          }}
+        />
+      )}
 
       {/* SECTION 1: CODE EDITOR & LIVE VISUAL PREVIEW */}
       {section === 'code' && (

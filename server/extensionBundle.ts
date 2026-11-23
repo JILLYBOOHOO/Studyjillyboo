@@ -177,10 +177,10 @@ export function buildChromeExtensionZip(appOrigin: string): Buffer {
   const manifestJson = JSON.stringify(
     {
       manifest_version: 3,
-      name: 'StudyTrack AI — Smart Clipper & Screenshot',
-      version: '1.0.0',
+      name: 'StudyTrack AI — Smart Clipper & Classroom Chat Watcher',
+      version: '1.1.0',
       description:
-        'Capture tab screenshots and clipboard snippets, auto-save to StudyTrack AI, and trigger smart actions for dates, letters, definitions, and code.',
+        'Capture tab screenshots, watch live Teacher Chat & code in Google Meet/Zoom/Teams/Webex, auto-save to StudyTrack AI, and trigger smart actions.',
       permissions: [
         'activeTab',
         'tabs',
@@ -214,6 +214,16 @@ export function buildChromeExtensionZip(appOrigin: string): Buffer {
           js: ['content-bridge.js'],
           run_at: 'document_idle',
         },
+        {
+          matches: [
+            'https://meet.google.com/*',
+            'https://*.zoom.us/*',
+            'https://teams.microsoft.com/*',
+            'https://*.webex.com/*',
+          ],
+          js: ['meeting-chat-watcher.js'],
+          run_at: 'document_idle',
+        },
       ],
       commands: {
         'capture-screenshot': {
@@ -232,7 +242,7 @@ export function buildChromeExtensionZip(appOrigin: string): Buffer {
 const DEFAULT_APP_URL = ${JSON.stringify(safeOrigin)};
 `;
 
-  const contentBridgeJs = `// Relays Smart Clips captured in the Chrome Extension directly to an open StudyTrack AI tab.
+  const contentBridgeJs = `// Relays Smart Clips & Live Teacher Chat messages from the Chrome Extension directly to an open StudyTrack AI tab.
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message && message.type === 'STUDYTRACK_DELIVER_CLIP' && message.clip) {
     window.postMessage(
@@ -246,8 +256,170 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     sendResponse({ delivered: true });
     return true;
   }
+  if (message && message.type === 'STUDYTRACK_DELIVER_TEACHER_CHAT' && message.payload) {
+    window.postMessage(
+      {
+        source: 'studytrack-chrome-extension',
+        type: 'TEACHER_CHAT_MESSAGE',
+        payload: message.payload,
+      },
+      '*',
+    );
+    sendResponse({ delivered: true });
+    return true;
+  }
   return false;
 });
+`;
+
+  const meetingChatWatcherJs = `// Watches live chat panels in Google Meet, Zoom Web, Microsoft Teams, and Webex.
+// Captures new messages posted by the configured Teacher Name (or code snippets) and streams them to StudyTrack AI.
+(function () {
+  const STORAGE_KEYS = {
+    TEACHER_NAME: 'studytrack_teacher_name',
+    WATCH_CHAT: 'studytrack_watch_meeting_chat',
+  };
+
+  let teacherName = '';
+  let watchEnabled = true;
+  const seenFingerprints = new Set();
+
+  function detectPlatform() {
+    const host = location.hostname.toLowerCase();
+    if (host.includes('meet.google.com')) return 'Google Meet';
+    if (host.includes('zoom.us')) return 'Zoom';
+    if (host.includes('teams.microsoft.com')) return 'Microsoft Teams';
+    if (host.includes('webex.com')) return 'Webex';
+    return 'Meeting';
+  }
+
+  function looksLikeCode(text) {
+    return /\\b(def |class |import |for |while |return |print\\(|if __name__|SELECT |=>|function |const |let |pip install|python |\\$\\$|\\\\frac|\\\\sum)\\b/i.test(text) ||
+      text.includes('\\n') ||
+      /[{}();=]/.test(text) && text.length > 18;
+  }
+
+  function matchesTeacher(sender) {
+    const cleanTarget = teacherName.trim().toLowerCase();
+    const cleanSender = (sender || '').trim().toLowerCase();
+    if (!cleanTarget) return true; // Watch all substantive messages if no specific teacher name is set
+    if (!cleanSender) return false;
+    const tokens = cleanTarget.split(/\\s+/).filter((t) => t.length >= 2 && !['dr', 'dr.', 'prof', 'prof.', 'mr', 'mr.', 'ms', 'ms.', 'mrs', 'mrs.'].includes(t));
+    if (cleanSender.includes(cleanTarget)) return true;
+    return tokens.some((tok) => cleanSender.includes(tok));
+  }
+
+  function emitMessage(sender, text) {
+    const cleanText = String(text || '').replace(/\\s+\\n/g, '\\n').trim();
+    if (!cleanText || cleanText.length < 3) return;
+    if (/^(hi|hello|good morning|good evening|present|here|yes|ok|okay|thanks|thank you)[.!\\s]*$/i.test(cleanText)) {
+      return;
+    }
+    const cleanSender = String(sender || 'Meeting Chat').trim().slice(0, 80);
+    const isTeacher = matchesTeacher(cleanSender);
+    const hasCode = looksLikeCode(cleanText);
+    if (!isTeacher && !hasCode) return;
+
+    const fingerprint = (cleanSender + '|' + cleanText).slice(0, 260);
+    if (seenFingerprints.has(fingerprint)) return;
+    seenFingerprints.add(fingerprint);
+    if (seenFingerprints.size > 400) {
+      const first = seenFingerprints.values().next().value;
+      if (first) seenFingerprints.delete(first);
+    }
+
+    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    try {
+      chrome.runtime.sendMessage({
+        type: 'TEACHER_CHAT_DETECTED',
+        payload: {
+          sender: cleanSender,
+          text: cleanText.slice(0, 3500),
+          timestamp,
+          platform: detectPlatform(),
+          isTeacher,
+          hasCode,
+        },
+      });
+    } catch {
+      // Extension context may be reloading
+    }
+  }
+
+  function scanMeetChat() {
+    // Google Meet renders chat groups with data-sender-name and child message nodes
+    const groups = document.querySelectorAll('[data-sender-name]');
+    groups.forEach((group) => {
+      const sender = group.getAttribute('data-sender-name') || 'Speaker';
+      const msgNodes = group.querySelectorAll('[data-message-text], [jsname="dTKtvb"], .oIy2qc');
+      if (msgNodes.length > 0) {
+        msgNodes.forEach((n) => emitMessage(sender, n.textContent || ''));
+      } else {
+        const clone = group.cloneNode(true);
+        const text = (clone.textContent || '').replace(sender, '').trim();
+        if (text) emitMessage(sender, text);
+      }
+    });
+  }
+
+  function scanZoomChat() {
+    const items = document.querySelectorAll('.chat-item__chat-info, .new-chat-message__container, [class*="chat-message"]');
+    items.forEach((item) => {
+      const senderEl = item.querySelector('.chat-item__sender, [class*="sender"], [class*="author"]');
+      const bodyEl = item.querySelector('.chat-message__text-content, .new-chat-message__text-box, [class*="message-content"], [class*="text-box"]');
+      if (bodyEl) {
+        emitMessage(senderEl ? senderEl.textContent : 'Zoom Participant', bodyEl.textContent || '');
+      }
+    });
+  }
+
+  function scanTeamsAndWebexChat() {
+    const items = document.querySelectorAll('[data-tid="chat-pane-message"], [class*="activity-item"], [class*="chat-message-item"]');
+    items.forEach((item) => {
+      const senderEl = item.querySelector('[data-tid="message-author-name"], [class*="author"], [class*="sender"]');
+      const bodyEl = item.querySelector('[data-tid="message-body-content"], [class*="message-text"], [class*="body"]');
+      if (bodyEl) {
+        emitMessage(senderEl ? senderEl.textContent : 'Instructor', bodyEl.textContent || '');
+      }
+    });
+  }
+
+  function runScan() {
+    if (!watchEnabled) return;
+    const platform = detectPlatform();
+    if (platform === 'Google Meet') scanMeetChat();
+    else if (platform === 'Zoom') scanZoomChat();
+    else scanTeamsAndWebexChat();
+  }
+
+  chrome.storage.local.get([STORAGE_KEYS.TEACHER_NAME, STORAGE_KEYS.WATCH_CHAT], (res) => {
+    teacherName = String(res[STORAGE_KEYS.TEACHER_NAME] || '');
+    watchEnabled = res[STORAGE_KEYS.WATCH_CHAT] !== false;
+    runScan();
+  });
+
+  chrome.storage.onChanged.addListener((changes) => {
+    if (changes[STORAGE_KEYS.TEACHER_NAME]) {
+      teacherName = String(changes[STORAGE_KEYS.TEACHER_NAME].newValue || '');
+    }
+    if (changes[STORAGE_KEYS.WATCH_CHAT]) {
+      watchEnabled = changes[STORAGE_KEYS.WATCH_CHAT].newValue !== false;
+    }
+  });
+
+  let debounceTimer = null;
+  const observer = new MutationObserver(() => {
+    if (!watchEnabled) return;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(runScan, 500);
+  });
+
+  observer.observe(document.documentElement || document.body, {
+    childList: true,
+    subtree: true,
+  });
+  setInterval(runScan, 3500);
+})();
 `;
 
   const backgroundJs = `importScripts('config.js');
@@ -447,8 +619,34 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   await chrome.storage.local.remove([alarm.name]);
 });
 
+async function deliverTeacherChatToStudyTrack(payload) {
+  const { appUrl } = await getSettings();
+  const tabs = await chrome.tabs.query({});
+  const targetTab = tabs.find(
+    (t) => t.url && (t.url.startsWith(appUrl) || t.url.includes('localhost:3000') || t.url.includes('.run.app')),
+  );
+  if (targetTab && targetTab.id) {
+    try {
+      await chrome.tabs.sendMessage(targetTab.id, {
+        type: 'STUDYTRACK_DELIVER_TEACHER_CHAT',
+        payload,
+      });
+      return { delivered: true };
+    } catch {
+      return { delivered: false };
+    }
+  }
+  return { delivered: false };
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message) return false;
+  if (message.type === 'TEACHER_CHAT_DETECTED' && message.payload) {
+    deliverTeacherChatToStudyTrack(message.payload)
+      .then((res) => sendResponse({ ok: true, ...res }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (message.type === 'ANALYZE_AND_SAVE') {
     analyzeAndAutoSave(message.payload || {})
       .then((clip) => sendResponse({ ok: true, clip }))
@@ -508,6 +706,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         <button id="readClipboardBtn" class="secondary-btn" type="button">
           Smart Paste Clipboard
         </button>
+      </div>
+
+      <div class="paste-box">
+        <label class="field-label" for="teacherNameInput">Live Teacher Chat Watcher (Meet / Zoom / Teams / Webex)</label>
+        <div class="row-gap">
+          <input id="teacherNameInput" type="text" placeholder="Teacher name (e.g., Dr. Sharma)" />
+          <button id="saveTeacherBtn" class="secondary-btn" type="button">Watch</button>
+        </div>
+        <label class="autosave-row">
+          <input id="watchChatToggle" type="checkbox" checked />
+          <span>Auto-copy &amp; relay teacher chat messages + code to StudyTrack AI</span>
+        </label>
       </div>
 
       <div class="paste-box">
@@ -605,6 +815,7 @@ body {
   gap: 6px;
 }
 input[type="url"],
+input[type="text"],
 textarea {
   width: 100%;
   border: 1px solid #cbd5e1;
@@ -785,12 +996,17 @@ button:disabled {
   APP_URL: 'studytrack_app_url',
   AUTO_SAVE: 'studytrack_auto_save',
   RECENT_CLIPS: 'studytrack_recent_clips',
+  TEACHER_NAME: 'studytrack_teacher_name',
+  WATCH_CHAT: 'studytrack_watch_meeting_chat',
 };
 
 const captureTabBtn = document.getElementById('captureTabBtn');
 const readClipboardBtn = document.getElementById('readClipboardBtn');
 const analyzeTextBtn = document.getElementById('analyzeTextBtn');
 const clipInput = document.getElementById('clipInput');
+const teacherNameInput = document.getElementById('teacherNameInput');
+const saveTeacherBtn = document.getElementById('saveTeacherBtn');
+const watchChatToggle = document.getElementById('watchChatToggle');
 const autoSaveToggle = document.getElementById('autoSaveToggle');
 const toggleSettingsBtn = document.getElementById('toggleSettingsBtn');
 const settingsPanel = document.getElementById('settingsPanel');
@@ -1068,25 +1284,52 @@ autoSaveToggle.addEventListener('change', async () => {
   await chrome.storage.local.set({ [STORAGE_KEYS.AUTO_SAVE]: autoSaveToggle.checked });
 });
 
+saveTeacherBtn.addEventListener('click', async () => {
+  const cleanName = teacherNameInput.value.trim();
+  await chrome.storage.local.set({ [STORAGE_KEYS.TEACHER_NAME]: cleanName });
+  setStatus(
+    cleanName
+      ? 'Watching live meeting chat for "' + cleanName + '" (keep chat panel open in Meet/Zoom).'
+      : 'Watching all code & instructor messages in live meeting chat.',
+  );
+});
+
+watchChatToggle.addEventListener('change', async () => {
+  await chrome.storage.local.set({ [STORAGE_KEYS.WATCH_CHAT]: watchChatToggle.checked });
+});
+
 (async function init() {
-  const res = await chrome.storage.local.get([STORAGE_KEYS.APP_URL, STORAGE_KEYS.AUTO_SAVE]);
+  const res = await chrome.storage.local.get([
+    STORAGE_KEYS.APP_URL,
+    STORAGE_KEYS.AUTO_SAVE,
+    STORAGE_KEYS.TEACHER_NAME,
+    STORAGE_KEYS.WATCH_CHAT,
+  ]);
   configuredAppUrl = (res[STORAGE_KEYS.APP_URL] || DEFAULT_APP_URL).replace(/\\/+$/, '');
   appUrlInput.value = configuredAppUrl;
   autoSaveToggle.checked = res[STORAGE_KEYS.AUTO_SAVE] !== false;
+  teacherNameInput.value = res[STORAGE_KEYS.TEACHER_NAME] || '';
+  watchChatToggle.checked = res[STORAGE_KEYS.WATCH_CHAT] !== false;
   await renderRecentClips();
 })();
 `;
 
-  const readmeTxt = `StudyTrack AI — Chrome Extension Installation Guide
-==================================================
+  const readmeTxt = `StudyTrack AI — Chrome Extension v1.1.0 Installation Guide
+========================================================
 
 1. Unzip this folder somewhere permanent on your computer (e.g., Documents/studytrack-ai-extension).
 2. Open Google Chrome and visit: chrome://extensions
 3. Turn ON "Developer mode" (top-right toggle).
 4. Click "Load unpacked" and select the unzipped folder containing manifest.json.
-5. Pin "StudyTrack AI — Smart Clipper & Screenshot" to your toolbar!
+5. Pin "StudyTrack AI — Smart Clipper & Classroom Chat Watcher" to your toolbar!
 
 Features:
+- Live Teacher Chat Watcher (Google Meet, Zoom Web, Teams, Webex):
+  Enter your Teacher's Name in the extension popup and keep the meeting chat sidebar open.
+  Whenever your teacher posts text, links, or Python/Math code, it is automatically copied
+  and streamed straight into your open StudyTrack AI Meeting Assistant tab!
+  Note: Google Meet/Zoom do not send messages posted BEFORE you joined the call to your browser.
+  Join early with the chat panel open, or paste any earlier chat a classmate shares into StudyTrack AI.
 - Press Alt+Shift+S (or click "Screenshot Tab & Auto-Save") on any page to OCR & auto-save.
 - Copy a Date/Deadline -> Set Chrome + StudyTrack Reminder & Google Calendar link.
 - Copy a Letter/Email -> Open directly in Gmail Compose or Save as Reusable Email Template.
@@ -1099,6 +1342,7 @@ Features:
     { name: 'config.js', data: Buffer.from(configJs, 'utf8') },
     { name: 'background.js', data: Buffer.from(backgroundJs, 'utf8') },
     { name: 'content-bridge.js', data: Buffer.from(contentBridgeJs, 'utf8') },
+    { name: 'meeting-chat-watcher.js', data: Buffer.from(meetingChatWatcherJs, 'utf8') },
     { name: 'popup.html', data: Buffer.from(popupHtml, 'utf8') },
     { name: 'popup.css', data: Buffer.from(popupCss, 'utf8') },
     { name: 'popup.js', data: Buffer.from(popupJs, 'utf8') },

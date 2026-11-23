@@ -56,22 +56,40 @@ const HEART_STARTER_TASKS = [
     notes: 'Review tokenization, stemming vs. lemmatization, NER, and BERT concepts.',
   },
 ];
-import type {
-  CatchUpSprint,
-  ClassworkItem,
-  ClassworkStatus,
-  Course,
-  InteractiveQuiz,
-  LectureAnalysis,
-  ModuleGuide,
-  ProgressReport,
-  QuizAnswerRecord,
-  SmartNoteCard,
-  SmartNoteCodeSettings,
-  TutorMessage,
-  TutorMode,
-  TutorThread,
+import {
+  TAXONOMY_FOLDERS,
+  type CatchUpSprint,
+  type ClassworkItem,
+  type ClassworkStatus,
+  type Course,
+  type InteractiveQuiz,
+  type LectureAnalysis,
+  type MeetingActionItem,
+  type MeetingPlatform,
+  type MeetingRecord,
+  type MeetingSttProvider,
+  type ModuleGuide,
+  type OptimalStudyGuide,
+  type ProgressReport,
+  type QuizAnswerRecord,
+  type SmartNoteCard,
+  type SmartNoteCodeSettings,
+  type SpacedRepetitionCard,
+  type StudyGuideStrategyId,
+  type StudySetPracticeQuestion,
+  type StudySetRecord,
+  type StudySetSourceType,
+  type TaxonomyFolder,
+  type TutorMessage,
+  type TutorMode,
+  type TutorThread,
 } from '../types';
+
+const TAXONOMY_SET = new Set<string>(TAXONOMY_FOLDERS);
+function normalizeTaxonomyFolder(val: unknown): TaxonomyFolder | undefined {
+  const s = String(val || '').trim();
+  return TAXONOMY_SET.has(s) ? (s as TaxonomyFolder) : undefined;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -131,8 +149,8 @@ function makeDocId(prefix: string): string {
 }
 
 function clampStr(val: string | undefined | null, maxLen: number, fallback = ''): string {
-  const cleaned = String(val ?? fallback).trim();
-  return cleaned.slice(0, maxLen);
+  const cleaned = String(val ?? '').trim();
+  return (cleaned || fallback).slice(0, maxLen);
 }
 
 function clampKeywords(list: string[] | undefined): string[] {
@@ -404,6 +422,8 @@ export function subscribeWorkspace(
     onTutorThreads: (threads: TutorThread[]) => void;
     onQuizzes: (quizzes: InteractiveQuiz[]) => void;
     onNotes: (notes: SmartNoteCard[]) => void;
+    onMeetings?: (meetings: MeetingRecord[]) => void;
+    onStudySets?: (studySets: StudySetRecord[]) => void;
     onError: (err: Error) => void;
   },
 ): () => void {
@@ -657,61 +677,195 @@ export function subscribeWorkspace(
   );
 
   const unsubNotes = onSnapshot(
-    query(collection(db, 'users', uid, 'notes'), where('ownerId', '==', uid), orderBy('updatedAt', 'desc')),
+    query(collection(db, 'users', uid, 'notes'), where('ownerId', '==', uid)),
     (snap) => {
-      callbacks.onNotes(
-        snap.docs.map((d) => {
-          const data = d.data();
-          const rawSettings = (data.codeSettings || {}) as Partial<SmartNoteCodeSettings>;
-          return {
-            id: d.id,
-            courseCode: String(data.courseCode || 'AIL1001'),
-            title: String(data.title || 'Untitled Note'),
-            cardType:
-              data.cardType === 'code' ||
-              data.cardType === 'checklist' ||
-              data.cardType === 'flashcard' ||
-              data.cardType === 'template'
-                ? data.cardType
-                : 'note',
-            colorTag:
-              data.colorTag === 'blue' ||
-              data.colorTag === 'amber' ||
-              data.colorTag === 'emerald' ||
-              data.colorTag === 'rose'
-                ? data.colorTag
-                : 'slate',
-            pinned: Boolean(data.pinned),
-            content: String(data.content || ''),
-            codeLanguage: String(data.codeLanguage || 'python'),
-            codeSettings: {
-              theme: rawSettings.theme === 'light' ? 'light' : 'dark',
-              showLineNumbers: rawSettings.showLineNumbers !== false,
-              wordWrap: Boolean(rawSettings.wordWrap),
-              fontSize:
-                rawSettings.fontSize === 'sm' || rawSettings.fontSize === 'lg'
-                  ? rawSettings.fontSize
-                  : 'md',
-            },
-            checklistItems: Array.isArray(data.checklistItems)
-              ? data.checklistItems.map((item: { text?: unknown; done?: unknown }) => ({
-                  text: String(item.text || ''),
-                  done: Boolean(item.done),
-                }))
-              : [],
-            keywords: Array.isArray(data.keywords) ? data.keywords.map(String) : [],
-            reminderAt: String(data.reminderAt || ''),
-            sourceLabel: String(data.sourceLabel || 'Smart Notebook'),
-            emailSubject: typeof data.emailSubject === 'string' ? data.emailSubject : '',
-            flashcardHint: typeof data.flashcardHint === 'string' ? data.flashcardHint : '',
-            createdAt: timestampToIso(data.createdAt),
-          };
-        }),
-      );
+      const items: Array<SmartNoteCard & { _sortTime: string }> = snap.docs.map((d) => {
+        const data = d.data();
+        const rawSettings = (data.codeSettings || {}) as Partial<SmartNoteCodeSettings>;
+        const taxonomyFolder = normalizeTaxonomyFolder(data.taxonomyFolder);
+        const cardType: SmartNoteCard['cardType'] =
+          data.cardType === 'code' ||
+          data.cardType === 'checklist' ||
+          data.cardType === 'flashcard' ||
+          data.cardType === 'template'
+            ? data.cardType
+            : 'note';
+        const colorTag: SmartNoteCard['colorTag'] =
+          data.colorTag === 'blue' ||
+          data.colorTag === 'amber' ||
+          data.colorTag === 'emerald' ||
+          data.colorTag === 'rose'
+            ? data.colorTag
+            : 'slate';
+        const theme: SmartNoteCodeSettings['theme'] =
+          rawSettings.theme === 'light' ? 'light' : 'dark';
+        const fontSize: SmartNoteCodeSettings['fontSize'] =
+          rawSettings.fontSize === 'sm' || rawSettings.fontSize === 'lg'
+            ? rawSettings.fontSize
+            : 'md';
+        return {
+          id: d.id,
+          courseCode: String(data.courseCode || 'AIL1001'),
+          title: String(data.title || 'Untitled Note'),
+          cardType,
+          colorTag,
+          pinned: Boolean(data.pinned),
+          content: String(data.content || ''),
+          codeLanguage: String(data.codeLanguage || 'python'),
+          codeSettings: {
+            theme,
+            showLineNumbers: rawSettings.showLineNumbers !== false,
+            wordWrap: Boolean(rawSettings.wordWrap),
+            fontSize,
+          },
+          checklistItems: Array.isArray(data.checklistItems)
+            ? data.checklistItems.map((item: { text?: unknown; done?: unknown }) => ({
+                text: String(item.text || ''),
+                done: Boolean(item.done),
+              }))
+            : [],
+          keywords: Array.isArray(data.keywords) ? data.keywords.map(String) : [],
+          reminderAt: String(data.reminderAt || ''),
+          sourceLabel: String(data.sourceLabel || 'Smart Notebook'),
+          emailSubject: typeof data.emailSubject === 'string' ? data.emailSubject : '',
+          flashcardHint: typeof data.flashcardHint === 'string' ? data.flashcardHint : '',
+          ...(taxonomyFolder ? { taxonomyFolder } : {}),
+          createdAt: timestampToIso(data.createdAt),
+          _sortTime: timestampToIso(data.updatedAt || data.createdAt),
+        };
+      });
+      items.sort((a, b) => b._sortTime.localeCompare(a._sortTime));
+      callbacks.onNotes(items.map(({ _sortTime: _unused, ...rest }) => rest));
     },
     (err) => {
       try {
         handleFirestoreError(err, OperationType.LIST, `users/${uid}/notes`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubMeetings = onSnapshot(
+    query(collection(db, 'users', uid, 'meetings'), where('ownerId', '==', uid)),
+    (snap) => {
+      if (!callbacks.onMeetings) return;
+      const records: MeetingRecord[] = snap.docs.map((d) => {
+        const data = d.data();
+        const platform: MeetingPlatform =
+          data.platform === 'Zoom' ||
+          data.platform === 'Microsoft Teams' ||
+          data.platform === 'Webex'
+            ? data.platform
+            : 'Google Meet';
+        const sttProvider: MeetingSttProvider =
+          data.sttProvider === 'Google Speech' || data.sttProvider === 'Deepgram'
+            ? data.sttProvider
+            : 'Whisper V3';
+        const courseCode = String(data.courseCode || '').trim();
+        const teacherName = String(data.teacherName || '').trim();
+        return {
+          id: d.id,
+          title: String(data.title || 'Recorded Meeting'),
+          ...(courseCode ? { courseCode } : {}),
+          ...(teacherName ? { teacherName } : {}),
+          platform,
+          meetingLink: String(data.meetingLink || ''),
+          meetingIdCode: String(data.meetingIdCode || ''),
+          sttProvider,
+          diarizationEnabled: data.diarizationEnabled !== false,
+          autoSlideCapture: data.autoSlideCapture !== false,
+          e2eeVerified: data.e2eeVerified !== false,
+          durationSeconds: Math.max(0, Math.round(Number(data.durationSeconds) || 0)),
+          executiveOverview: String(data.executiveOverview || ''),
+          keyDecisions: Array.isArray(data.keyDecisions) ? data.keyDecisions.map(String) : [],
+          openQuestions: Array.isArray(data.openQuestions) ? data.openQuestions.map(String) : [],
+          actionItems: Array.isArray(data.actionItems)
+            ? data.actionItems.map((item: Record<string, unknown>, idx: number) => ({
+                id: String(item.id || `act_${idx}`),
+                text: String(item.text || ''),
+                assignee: String(item.assignee || 'Unassigned'),
+                dueDate: String(item.dueDate || 'TBD'),
+                completed: Boolean(item.completed),
+                syncedToTasks: Boolean(item.syncedToTasks),
+                syncedToJira: Boolean(item.syncedToJira),
+              }))
+            : [],
+          slidePreviews: Array.isArray(data.slidePreviews)
+            ? data.slidePreviews.map((s: Record<string, unknown>, idx: number) => ({
+                id: String(s.id || `slide_${idx}`),
+                timestamp: String(s.timestamp || '00:00'),
+                title: String(s.title || `Slide ${idx + 1}`),
+                caption: String(s.caption || ''),
+                autoTriggered: Boolean(s.autoTriggered),
+                ...(typeof s.extractedText === 'string' && s.extractedText
+                  ? { extractedText: s.extractedText }
+                  : {}),
+                ...(typeof s.extractedCode === 'string' && s.extractedCode
+                  ? { extractedCode: s.extractedCode }
+                  : {}),
+                ...(typeof s.codeLanguage === 'string' && s.codeLanguage
+                  ? { codeLanguage: s.codeLanguage }
+                  : {}),
+                ...(typeof s.plainEnglishExplanation === 'string' && s.plainEnglishExplanation
+                  ? { plainEnglishExplanation: s.plainEnglishExplanation }
+                  : {}),
+              }))
+            : [],
+          transcriptExcerpt: String(data.transcriptExcerpt || ''),
+          ...(Array.isArray(data.keyConcepts) ? { keyConcepts: data.keyConcepts } : {}),
+          ...(Array.isArray(data.classQa) ? { classQa: data.classQa } : {}),
+          ...(Array.isArray(data.teacherChatNotes) ? { teacherChatNotes: data.teacherChatNotes } : {}),
+          ...(data.mindMap && typeof data.mindMap === 'object' ? { mindMap: data.mindMap } : {}),
+          ...(data.studyPoster && typeof data.studyPoster === 'object'
+            ? { studyPoster: data.studyPoster }
+            : {}),
+          ...(Array.isArray(data.flashcards) ? { flashcards: data.flashcards } : {}),
+          taxonomyFolder: normalizeTaxonomyFolder(data.taxonomyFolder) || 'Meeting Notes',
+          createdAt: timestampToIso(data.createdAt),
+        };
+      });
+      records.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      callbacks.onMeetings(records);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/meetings`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubStudySets = onSnapshot(
+    query(collection(db, 'users', uid, 'studySets'), where('ownerId', '==', uid)),
+    (snap) => {
+      if (!callbacks.onStudySets) return;
+      const sets: StudySetRecord[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          title: String(data.title || 'Study Set'),
+          courseCode: String(data.courseCode || 'GENERAL'),
+          sourceType: (data.sourceType as StudySetSourceType) || 'Typed Notes',
+          sourceExcerpt: String(data.sourceExcerpt || ''),
+          optimalGuide: data.optimalGuide as OptimalStudyGuide,
+          cards: Array.isArray(data.cards) ? (data.cards as SpacedRepetitionCard[]) : [],
+          practiceTest: Array.isArray(data.practiceTest)
+            ? (data.practiceTest as StudySetPracticeQuestion[])
+            : [],
+          ...(typeof data.bestMatchSeconds === 'number'
+            ? { bestMatchSeconds: data.bestMatchSeconds }
+            : {}),
+          createdAt: timestampToIso(data.createdAt),
+        };
+      });
+      sets.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      callbacks.onStudySets(sets);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/studySets`);
       } catch (wrapped) {
         callbacks.onError(wrapped as Error);
       }
@@ -728,6 +882,8 @@ export function subscribeWorkspace(
     unsubTutor();
     unsubQuizzes();
     unsubNotes();
+    unsubMeetings();
+    unsubStudySets();
   };
 }
 
@@ -795,6 +951,31 @@ export async function updateTaskStatusDoc(
       status,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateTaskScheduleDoc(
+  uid: string,
+  taskId: string,
+  updates: { dueDate?: string; notes?: string; estimatedMinutes?: number },
+): Promise<void> {
+  const path = `users/${uid}/tasks/${taskId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof updates.dueDate === 'string' && updates.dueDate.trim()) {
+      payload.dueDate = clampStr(updates.dueDate, 32, 'TBD');
+    }
+    if (typeof updates.notes === 'string') {
+      payload.notes = clampStr(updates.notes, 2000, '');
+    }
+    if (typeof updates.estimatedMinutes === 'number' && Number.isFinite(updates.estimatedMinutes)) {
+      payload.estimatedMinutes = Math.max(1, Math.min(600, Math.round(updates.estimatedMinutes)));
+    }
+    await updateDoc(doc(db, 'users', uid, 'tasks', taskId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1229,6 +1410,9 @@ function sanitizeNotePayload(
     sourceLabel: clampStr(note.sourceLabel, 160, 'Smart Notebook'),
     emailSubject: String(note.emailSubject ?? '').trim().slice(0, 240),
     flashcardHint: String(note.flashcardHint ?? '').trim().slice(0, 400),
+    ...(normalizeTaxonomyFolder(note.taxonomyFolder)
+      ? { taxonomyFolder: normalizeTaxonomyFolder(note.taxonomyFolder) }
+      : {}),
   };
 }
 
@@ -1278,6 +1462,361 @@ export async function deleteSmartNoteDoc(uid: string, noteId: string): Promise<v
   }
 }
 
+function sanitizeMeetingActionItems(items: MeetingActionItem[]): MeetingActionItem[] {
+  return (items || []).slice(0, 30).map((item, idx) => ({
+    id: clampStr(item.id, 64, `act_${idx + 1}`),
+    text: clampStr(item.text, 400, 'Follow-up action item'),
+    assignee: clampStr(item.assignee, 80, 'Unassigned'),
+    dueDate: clampStr(item.dueDate, 32, 'TBD'),
+    completed: Boolean(item.completed),
+    syncedToTasks: Boolean(item.syncedToTasks),
+    syncedToJira: Boolean(item.syncedToJira),
+  }));
+}
+
+export async function createMeetingDoc(
+  uid: string,
+  meeting: Omit<MeetingRecord, 'id' | 'createdAt'>,
+): Promise<string> {
+  const id = makeDocId('mtg');
+  const path = `users/${uid}/meetings/${id}`;
+  const platform: MeetingPlatform =
+    meeting.platform === 'Zoom' ||
+    meeting.platform === 'Microsoft Teams' ||
+    meeting.platform === 'Webex'
+      ? meeting.platform
+      : 'Google Meet';
+  const sttProvider: MeetingSttProvider =
+    meeting.sttProvider === 'Google Speech' || meeting.sttProvider === 'Deepgram'
+      ? meeting.sttProvider
+      : 'Whisper V3';
+
+  const safeCourseCode = String(meeting.courseCode || '').trim().slice(0, 24);
+  const safeTeacherName = String(meeting.teacherName || '').trim().slice(0, 120);
+  const safeKeyConcepts = Array.isArray(meeting.keyConcepts)
+    ? meeting.keyConcepts.slice(0, 25).map((c) => ({
+        term: clampStr(c.term, 140, 'Concept'),
+        plainEnglish: clampStr(c.plainEnglish, 800, ''),
+        analogy: clampStr(c.analogy, 500, ''),
+        ...(c.codeOrFormula ? { codeOrFormula: String(c.codeOrFormula).slice(0, 1200) } : {}),
+      }))
+    : undefined;
+  const safeClassQa = Array.isArray(meeting.classQa)
+    ? meeting.classQa.slice(0, 25).map((qa) => ({
+        question: clampStr(qa.question, 400, 'Question'),
+        answer: clampStr(qa.answer, 1200, ''),
+      }))
+    : undefined;
+  const safeTeacherChatNotes = Array.isArray(meeting.teacherChatNotes)
+    ? meeting.teacherChatNotes.slice(0, 40).map((entry) => ({
+        sender: clampStr(entry.sender, 80, safeTeacherName || 'Teacher'),
+        timestamp: clampStr(entry.timestamp, 24, '00:00'),
+        text: clampStr(entry.text, 1200, ''),
+        ...(entry.extractedCode ? { extractedCode: String(entry.extractedCode).slice(0, 3000) } : {}),
+        ...(entry.codeLanguage ? { codeLanguage: clampStr(entry.codeLanguage, 32, 'python') } : {}),
+      }))
+    : undefined;
+  const safeMindMap =
+    meeting.mindMap && typeof meeting.mindMap === 'object'
+      ? {
+          rootTitle: clampStr(meeting.mindMap.rootTitle, 200, meeting.title || 'Class Mind Map'),
+          rootSummary: clampStr(meeting.mindMap.rootSummary, 1000, ''),
+          branches: (meeting.mindMap.branches || []).slice(0, 12).map((b) => ({
+            title: clampStr(b.title, 140, 'Topic'),
+            summary: clampStr(b.summary, 400, ''),
+            courseCode: clampStr(b.courseCode, 24, safeCourseCode || 'GENERAL'),
+            children: (b.children || []).slice(0, 6).map((ch) => ({
+              label: clampStr(ch.label, 120, 'Detail'),
+              detail: clampStr(ch.detail, 400, ''),
+            })),
+          })),
+        }
+      : undefined;
+  const safeStudyPoster =
+    meeting.studyPoster && typeof meeting.studyPoster === 'object'
+      ? {
+          headline: clampStr(meeting.studyPoster.headline, 200, meeting.title || 'Class Study Poster'),
+          tagline: clampStr(meeting.studyPoster.tagline, 300, ''),
+          courseLabel: clampStr(meeting.studyPoster.courseLabel, 120, safeCourseCode || 'Class Notes'),
+          bigIdea: clampStr(meeting.studyPoster.bigIdea, 1500, ''),
+          pillars: (meeting.studyPoster.pillars || []).slice(0, 8).map((p) => ({
+            title: clampStr(p.title, 120, 'Pillar'),
+            summary: clampStr(p.summary, 500, ''),
+            ...(p.keyFormulaOrCode
+              ? { keyFormulaOrCode: String(p.keyFormulaOrCode).slice(0, 800) }
+              : {}),
+          })),
+          memoryHooks: (meeting.studyPoster.memoryHooks || []).slice(0, 12).map((h) => ({
+            term: clampStr(h.term, 100, 'Term'),
+            hook: clampStr(h.hook, 320, ''),
+          })),
+          workedExample: {
+            title: clampStr(meeting.studyPoster.workedExample?.title, 160, 'Worked Example'),
+            steps: (meeting.studyPoster.workedExample?.steps || [])
+              .slice(0, 8)
+              .map((s) => clampStr(s, 360, ''))
+              .filter(Boolean),
+            ...(meeting.studyPoster.workedExample?.codeOrMath
+              ? { codeOrMath: String(meeting.studyPoster.workedExample.codeOrMath).slice(0, 1500) }
+              : {}),
+          },
+          homeworkSpotlight: (meeting.studyPoster.homeworkSpotlight || [])
+            .slice(0, 15)
+            .map((s) => clampStr(s, 480, ''))
+            .filter(Boolean),
+        }
+      : undefined;
+  const safeFlashcards = Array.isArray(meeting.flashcards)
+    ? meeting.flashcards.slice(0, 30).map((fc, idx) => ({
+        id: clampStr(fc.id, 64, `fc_${idx + 1}`),
+        front: clampStr(fc.front, 260, 'Key Term'),
+        back: clampStr(fc.back, 800, ''),
+        hint: clampStr(fc.hint, 260, ''),
+        courseCode: clampStr(fc.courseCode, 24, safeCourseCode || 'GENERAL'),
+      }))
+    : undefined;
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'meetings', id), {
+      ownerId: uid,
+      title: clampStr(meeting.title, 200, 'AI Meeting Session'),
+      ...(safeCourseCode ? { courseCode: safeCourseCode } : {}),
+      ...(safeTeacherName ? { teacherName: safeTeacherName } : {}),
+      platform,
+      meetingLink: String(meeting.meetingLink || '').trim().slice(0, 500),
+      meetingIdCode: String(meeting.meetingIdCode || '').trim().slice(0, 80),
+      sttProvider,
+      diarizationEnabled: Boolean(meeting.diarizationEnabled),
+      autoSlideCapture: Boolean(meeting.autoSlideCapture),
+      e2eeVerified: meeting.e2eeVerified !== false,
+      durationSeconds: Math.max(0, Math.min(43200, Math.round(Number(meeting.durationSeconds) || 0))),
+      executiveOverview: String(meeting.executiveOverview || '').trim().slice(0, 4000),
+      keyDecisions: (meeting.keyDecisions || [])
+        .slice(0, 25)
+        .map((s) => String(s || '').trim().slice(0, 500))
+        .filter(Boolean),
+      openQuestions: (meeting.openQuestions || [])
+        .slice(0, 25)
+        .map((s) => String(s || '').trim().slice(0, 500))
+        .filter(Boolean),
+      actionItems: sanitizeMeetingActionItems(meeting.actionItems),
+      slidePreviews: (meeting.slidePreviews || []).slice(0, 30).map((s, idx) => ({
+        id: clampStr(s.id, 64, `slide_${idx + 1}`),
+        timestamp: clampStr(s.timestamp, 24, '00:00'),
+        title: clampStr(s.title, 160, `Slide ${idx + 1}`),
+        caption: String(s.caption || '').trim().slice(0, 400),
+        autoTriggered: Boolean(s.autoTriggered),
+        ...(s.extractedText ? { extractedText: String(s.extractedText).slice(0, 2000) } : {}),
+        ...(s.extractedCode ? { extractedCode: String(s.extractedCode).slice(0, 3000) } : {}),
+        ...(s.codeLanguage ? { codeLanguage: clampStr(s.codeLanguage, 32, 'python') } : {}),
+        ...(s.plainEnglishExplanation
+          ? { plainEnglishExplanation: String(s.plainEnglishExplanation).slice(0, 1200) }
+          : {}),
+      })),
+      transcriptExcerpt: String(meeting.transcriptExcerpt || '').trim().slice(0, 12000),
+      ...(safeKeyConcepts && safeKeyConcepts.length > 0 ? { keyConcepts: safeKeyConcepts } : {}),
+      ...(safeClassQa && safeClassQa.length > 0 ? { classQa: safeClassQa } : {}),
+      ...(safeTeacherChatNotes && safeTeacherChatNotes.length > 0
+        ? { teacherChatNotes: safeTeacherChatNotes }
+        : {}),
+      ...(safeMindMap ? { mindMap: safeMindMap } : {}),
+      ...(safeStudyPoster ? { studyPoster: safeStudyPoster } : {}),
+      ...(safeFlashcards && safeFlashcards.length > 0 ? { flashcards: safeFlashcards } : {}),
+      taxonomyFolder: normalizeTaxonomyFolder(meeting.taxonomyFolder) || 'Meeting Notes',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateMeetingActionsDoc(
+  uid: string,
+  meetingId: string,
+  actionItems: MeetingActionItem[],
+): Promise<void> {
+  const path = `users/${uid}/meetings/${meetingId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'meetings', meetingId), {
+      actionItems: sanitizeMeetingActionItems(actionItems),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMeetingDoc(uid: string, meetingId: string): Promise<void> {
+  const path = `users/${uid}/meetings/${meetingId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'meetings', meetingId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const VALID_GUIDE_STRATEGIES = new Set<StudyGuideStrategyId>([
+  'cornell',
+  'feynman_visual',
+  'comparison_matrix',
+  'step_playbook',
+  'concept_hierarchy',
+]);
+
+function sanitizeOptimalGuide(guide: OptimalStudyGuide): OptimalStudyGuide {
+  const bestStrategy: StudyGuideStrategyId = VALID_GUIDE_STRATEGIES.has(guide?.bestStrategy)
+    ? guide.bestStrategy
+    : 'cornell';
+  const comparisonTable = Array.isArray(guide?.comparisonTable) && guide.comparisonTable.length > 0
+    ? guide.comparisonTable.slice(0, 12).map((row) => ({
+        item: clampStr(row.item, 120, 'Item'),
+        keyTrait: clampStr(row.keyTrait, 280, ''),
+        whenToUse: clampStr(row.whenToUse, 280, ''),
+      }))
+    : undefined;
+
+  return {
+    bestStrategy,
+    strategyLabel: clampStr(guide?.strategyLabel, 120, 'Structured Study Guide'),
+    whyBestForTopic: clampStr(
+      guide?.whyBestForTopic,
+      1000,
+      'Organized to maximize recall in the shortest possible review time.',
+    ),
+    estimatedStudyMinutes: Math.max(1, Math.min(240, Math.round(Number(guide?.estimatedStudyMinutes) || 15))),
+    quickSummary: clampStr(guide?.quickSummary, 2000, 'Core concept summary.'),
+    sections: (guide?.sections || []).slice(0, 15).map((s, i) => ({
+      heading: clampStr(s.heading, 140, `Section ${i + 1}`),
+      cueOrKey: clampStr(s.cueOrKey, 180, 'Key Cue'),
+      content: clampStr(s.content, 1200, ''),
+      ...(s.exampleOrFormula ? { exampleOrFormula: String(s.exampleOrFormula).slice(0, 800) } : {}),
+    })),
+    ...(comparisonTable ? { comparisonTable } : {}),
+    commonMistakes: (guide?.commonMistakes || [])
+      .slice(0, 12)
+      .map((s) => clampStr(s, 480, ''))
+      .filter(Boolean),
+    memoryShortcuts: (guide?.memoryShortcuts || [])
+      .slice(0, 12)
+      .map((s) => clampStr(s, 480, ''))
+      .filter(Boolean),
+  };
+}
+
+function sanitizeSrsCards(cards: SpacedRepetitionCard[]): SpacedRepetitionCard[] {
+  return (cards || []).slice(0, 40).map((c, idx) => ({
+    id: clampStr(c.id, 64, `card_${idx + 1}`),
+    term: clampStr(c.term, 260, `Term ${idx + 1}`),
+    definition: clampStr(c.definition, 900, ''),
+    hint: clampStr(c.hint, 260, ''),
+    ...(c.exampleOrFormula ? { exampleOrFormula: String(c.exampleOrFormula).slice(0, 600) } : {}),
+    easeFactor: Math.max(1.3, Math.min(4.0, Number(c.easeFactor) || 2.5)),
+    intervalDays: Math.max(0, Math.min(3650, Number(c.intervalDays) || 0)),
+    repetitions: Math.max(0, Math.min(500, Math.round(Number(c.repetitions) || 0))),
+    lapses: Math.max(0, Math.min(500, Math.round(Number(c.lapses) || 0))),
+    nextReviewAt: clampStr(c.nextReviewAt, 48, new Date().toISOString()),
+    ...(c.lastRating === 'again' ||
+    c.lastRating === 'hard' ||
+    c.lastRating === 'good' ||
+    c.lastRating === 'easy'
+      ? { lastRating: c.lastRating }
+      : {}),
+  }));
+}
+
+function sanitizePracticeQuestions(questions: StudySetPracticeQuestion[]): StudySetPracticeQuestion[] {
+  return (questions || []).slice(0, 20).map((q, idx) => ({
+    id: clampStr(q.id, 64, `pq_${idx + 1}`),
+    kind: q.kind === 'true_false' || q.kind === 'written' ? q.kind : 'mcq',
+    prompt: clampStr(q.prompt, 480, `Question ${idx + 1}`),
+    ...(Array.isArray(q.options) && q.options.length > 0
+      ? { options: q.options.slice(0, 6).map((o) => clampStr(o, 220, '')) }
+      : {}),
+    ...(typeof q.correctIndex === 'number' ? { correctIndex: Math.max(0, Math.min(5, Math.round(q.correctIndex))) } : {}),
+    ...(typeof q.correctBoolean === 'boolean' ? { correctBoolean: q.correctBoolean } : {}),
+    expectedAnswer: clampStr(q.expectedAnswer, 480, ''),
+    explanation: clampStr(q.explanation, 700, ''),
+  }));
+}
+
+export async function createStudySetDoc(
+  uid: string,
+  studySet: Omit<StudySetRecord, 'id' | 'createdAt'>,
+): Promise<string> {
+  const id = makeDocId('set');
+  const path = `users/${uid}/studySets/${id}`;
+  const validSources: StudySetSourceType[] = [
+    'Live Dictation',
+    'Recorded Audio',
+    'Handwritten / File',
+    'Typed Notes',
+    'StudyTrack Library',
+  ];
+  const sourceType: StudySetSourceType = validSources.includes(studySet.sourceType)
+    ? studySet.sourceType
+    : 'Typed Notes';
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'studySets', id), {
+      ownerId: uid,
+      title: clampStr(studySet.title, 200, 'Instant Study Set'),
+      courseCode: clampStr(studySet.courseCode, 24, 'GENERAL'),
+      sourceType,
+      sourceExcerpt: String(studySet.sourceExcerpt || '').trim().slice(0, 6000),
+      optimalGuide: sanitizeOptimalGuide(studySet.optimalGuide),
+      cards: sanitizeSrsCards(studySet.cards),
+      practiceTest: sanitizePracticeQuestions(studySet.practiceTest),
+      ...(typeof studySet.bestMatchSeconds === 'number'
+        ? { bestMatchSeconds: Math.max(0, Math.min(3600, Number(studySet.bestMatchSeconds.toFixed(2)))) }
+        : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateStudySetDoc(
+  uid: string,
+  studySetId: string,
+  updates: {
+    cards?: SpacedRepetitionCard[];
+    bestMatchSeconds?: number;
+    optimalGuide?: OptimalStudyGuide;
+    title?: string;
+  },
+): Promise<void> {
+  const path = `users/${uid}/studySets/${studySetId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.cards) payload.cards = sanitizeSrsCards(updates.cards);
+  if (typeof updates.bestMatchSeconds === 'number') {
+    payload.bestMatchSeconds = Math.max(0, Math.min(3600, Number(updates.bestMatchSeconds.toFixed(2))));
+  }
+  if (updates.optimalGuide) payload.optimalGuide = sanitizeOptimalGuide(updates.optimalGuide);
+  if (updates.title) payload.title = clampStr(updates.title, 200, 'Study Set');
+
+  try {
+    await updateDoc(doc(db, 'users', uid, 'studySets', studySetId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteStudySetDoc(uid: string, studySetId: string): Promise<void> {
+  const path = `users/${uid}/studySets/${studySetId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'studySets', studySetId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function clearAllUserData(uid: string): Promise<void> {
   const subcollections = [
     'courses',
@@ -1289,6 +1828,8 @@ export async function clearAllUserData(uid: string): Promise<void> {
     'tutorThreads',
     'quizzes',
     'notes',
+    'meetings',
+    'studySets',
   ] as const;
   try {
     const batch = writeBatch(db);

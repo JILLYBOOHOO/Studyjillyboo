@@ -231,10 +231,10 @@ service cloud.firestore {
         && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
         && data.topicFocus is string && data.topicFocus.size() >= 1 && data.topicFocus.size() <= 200
         && data.difficulty in ['Review', 'Standard', 'Challenge']
-        && isBoundedMapList(data.questions, 15)
-        && isBoundedMapList(data.answers, 15)
-        && data.score is int && data.score >= 0 && data.score <= 15
-        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 15
+        && isBoundedMapList(data.questions, 35)
+        && isBoundedMapList(data.answers, 35)
+        && data.score is int && data.score >= 0 && data.score <= 35
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 35
         && data.completed is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -379,6 +379,318 @@ service cloud.firestore {
         && isBoundedMapList(data.cards, 40)
         && isBoundedMapList(data.practiceTest, 20)
         && (!('bestMatchSeconds' in data) || ((data.bestMatchSeconds is int || data.bestMatchSeconds is float) && data.bestMatchSeconds >= 0 && data.bestMatchSeconds <= 3600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidModuleAnnotation(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'moduleId', 'kind', 'color', 'pageNumber',
+          'selectedText', 'noteText', 'targetSurface', 'anchorX', 'anchorY',
+          'rects', 'sectionKey', 'startOffset', 'endOffset',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'moduleId', 'kind', 'color', 'pageNumber',
+          'selectedText', 'noteText', 'targetSurface', 'anchorX', 'anchorY',
+          'rects', 'sectionKey', 'startOffset', 'endOffset',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.moduleId is string && isValidId(data.moduleId)
+        && data.kind in ['highlight', 'sticky_note']
+        && data.color in ['amber', 'emerald', 'sky', 'rose']
+        && data.pageNumber is int && data.pageNumber >= 1 && data.pageNumber <= 500
+        && data.selectedText is string && data.selectedText.size() <= 2000
+        && (data.kind != 'highlight' || data.selectedText.size() >= 1)
+        && data.noteText is string && data.noteText.size() <= 2000
+        && (data.kind != 'sticky_note' || data.noteText.size() >= 1)
+        && data.targetSurface in ['pdf_page', 'document_text']
+        && (data.anchorX is int || data.anchorX is float) && data.anchorX >= 0 && data.anchorX <= 100
+        && (data.anchorY is int || data.anchorY is float) && data.anchorY >= 0 && data.anchorY <= 100
+        && isBoundedMapList(data.rects, 60)
+        && data.sectionKey is string && data.sectionKey.size() <= 120
+        && data.startOffset is int && data.startOffset >= 0 && data.startOffset <= 20000
+        && data.endOffset is int && data.endOffset >= 0 && data.endOffset <= 20000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoiceLessonSession(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'courseCode', 'topic', 'persona', 'learnerStyle',
+          'voiceName', 'playbackSpeed', 'lastSummary', 'turns', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'courseCode', 'topic', 'persona', 'learnerStyle',
+          'voiceName', 'playbackSpeed', 'lastSummary', 'turns', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 240
+        && data.persona in ['gossip', 'mc', 'sports', 'storyteller', 'mentor']
+        && data.learnerStyle in ['auditory', 'visual', 'hands_on', 'reading']
+        && data.voiceName in ['Kore', 'Puck', 'Aoede', 'Charon', 'Fenrir', 'Zephyr']
+        && (data.playbackSpeed is int || data.playbackSpeed is float)
+        && data.playbackSpeed >= 0.5 && data.playbackSpeed <= 2.0
+        && data.lastSummary is string && data.lastSummary.size() <= 2000
+        && isBoundedMapList(data.turns, 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDevResource(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'url', 'category', 'description',
+          'tags', 'learnerFit', 'level', 'howToUseSteps', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'url', 'category', 'description',
+          'tags', 'learnerFit', 'level', 'howToUseSteps', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.url is string && data.url.size() >= 8 && data.url.size() <= 600
+        && data.url.matches('^https?://.+')
+        && data.category in [
+          'Web Basics (HTML/CSS/JS)',
+          'React, Vite & Angular',
+          'Node, Backend & SQL',
+          'Python, AI & Statistics',
+          'UI & Animation Inspiration',
+          'GitHub Repos & Playgrounds',
+          'Entry-Level Software Guides'
+        ]
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1200
+        && isBoundedStringList(data.tags, 12)
+        && isBoundedStringList(data.learnerFit, 4)
+        && data.level in ['Beginner', 'Intermediate', 'All Levels']
+        && isBoundedStringList(data.howToUseSteps, 12)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGamificationProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'currentStreakDays', 'longestStreakDays', 'lastStudyDate',
+          'activeDates', 'totalXp', 'tutorActionsCount', 'libraryActionsCount',
+          'meetingActionsCount', 'roadmapActionsCount', 'accessibilityActionsCount',
+          'unlockedBadges', 'recentEvents', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'currentStreakDays', 'longestStreakDays', 'lastStudyDate',
+          'activeDates', 'streakFreezes', 'freezeDates',
+          'totalXp', 'tutorActionsCount', 'libraryActionsCount',
+          'meetingActionsCount', 'roadmapActionsCount', 'accessibilityActionsCount',
+          'unlockedBadges', 'recentEvents', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.currentStreakDays is int && data.currentStreakDays >= 0 && data.currentStreakDays <= 3650
+        && data.longestStreakDays is int && data.longestStreakDays >= 0 && data.longestStreakDays <= 3650
+        && data.lastStudyDate is string && data.lastStudyDate.size() <= 32
+        && isBoundedStringList(data.activeDates, 365)
+        && (!('streakFreezes' in data) || (data.streakFreezes is int && data.streakFreezes >= 0 && data.streakFreezes <= 20))
+        && (!('freezeDates' in data) || isBoundedStringList(data.freezeDates, 60))
+        && data.totalXp is int && data.totalXp >= 0 && data.totalXp <= 10000000
+        && data.tutorActionsCount is int && data.tutorActionsCount >= 0 && data.tutorActionsCount <= 100000
+        && data.libraryActionsCount is int && data.libraryActionsCount >= 0 && data.libraryActionsCount <= 100000
+        && data.meetingActionsCount is int && data.meetingActionsCount >= 0 && data.meetingActionsCount <= 100000
+        && data.roadmapActionsCount is int && data.roadmapActionsCount >= 0 && data.roadmapActionsCount <= 100000
+        && data.accessibilityActionsCount is int && data.accessibilityActionsCount >= 0 && data.accessibilityActionsCount <= 100000
+        && isBoundedMapList(data.unlockedBadges, 50)
+        && isBoundedMapList(data.recentEvents, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyRoadmap(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'courseCode', 'topicGoal', 'sourceLabel',
+          'learnerStyle', 'assistiveModeNotes', 'topicSummary',
+          'detectedSyllabusUnits', 'stages', 'verifiedResources',
+          'starterCards', 'resourcesAddedCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'courseCode', 'topicGoal', 'sourceLabel',
+          'learnerStyle', 'assistiveModeNotes', 'topicSummary',
+          'detectedSyllabusUnits', 'stages', 'verifiedResources',
+          'starterCards', 'resourcesAddedCount', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && data.topicGoal is string && data.topicGoal.size() >= 1 && data.topicGoal.size() <= 400
+        && data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 200
+        && data.learnerStyle in ['auditory', 'visual', 'hands_on', 'reading']
+        && data.assistiveModeNotes is string && data.assistiveModeNotes.size() <= 1200
+        && data.topicSummary is string && data.topicSummary.size() >= 1 && data.topicSummary.size() <= 3000
+        && isBoundedStringList(data.detectedSyllabusUnits, 24)
+        && isBoundedMapList(data.stages, 12)
+        && isBoundedMapList(data.verifiedResources, 16)
+        && isBoundedMapList(data.starterCards, 20)
+        && data.resourcesAddedCount is int && data.resourcesAddedCount >= 0 && data.resourcesAddedCount <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMistakeVaultItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'courseCode', 'topic', 'prompt', 'userWrongAnswer',
+          'correctAnswer', 'reflectionNote', 'sourceMode', 'mistakeCount',
+          'mastered', 'nextReviewAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'courseCode', 'topic', 'prompt', 'userWrongAnswer',
+          'correctAnswer', 'reflectionNote', 'sourceMode', 'mistakeCount',
+          'mastered', 'nextReviewAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 180
+        && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 1000
+        && data.userWrongAnswer is string && data.userWrongAnswer.size() <= 500
+        && data.correctAnswer is string && data.correctAnswer.size() >= 1 && data.correctAnswer.size() <= 800
+        && data.reflectionNote is string && data.reflectionNote.size() <= 1000
+        && data.sourceMode in ['quiz', 'shorts', 'boss_rush', 'coach']
+        && data.mistakeCount is int && data.mistakeCount >= 1 && data.mistakeCount <= 500
+        && data.mastered is bool
+        && data.nextReviewAt is string && data.nextReviewAt.size() >= 1 && data.nextReviewAt.size() <= 48
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyShort(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'kind', 'courseCode', 'topic', 'hookLine', 'headline',
+          'body', 'spokenScript', 'takeaway', 'sourceLabel', 'visualTheme',
+          'durationSec', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'kind', 'courseCode', 'topic', 'hookLine', 'headline',
+          'body', 'spokenScript', 'takeaway', 'codeOrFormula', 'buggyCode',
+          'fixedHint', 'expectedCheck', 'codeLanguage', 'options', 'correctIndex',
+          'cardFront', 'cardBack', 'cardHint', 'sourceLabel', 'visualTheme',
+          'durationSec', 'isAiGenerated', 'mediaKind', 'sourceFormat',
+          'videoSessionId', 'clipStartSec', 'clipEndSec', 'mediaUrl',
+          'posterFrameUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.kind in [
+          'concept_hook', 'quiz_challenge', 'flashcard_flip', 'code_output',
+          'fix_bug', 'audio_story', 'roadmap_step'
+        ]
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 120
+        && data.hookLine is string && data.hookLine.size() >= 1 && data.hookLine.size() <= 240
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 240
+        && data.body is string && data.body.size() <= 1200
+        && data.spokenScript is string && data.spokenScript.size() <= 1500
+        && data.takeaway is string && data.takeaway.size() <= 300
+        && (!('codeOrFormula' in data) || (data.codeOrFormula is string && data.codeOrFormula.size() <= 800))
+        && (!('buggyCode' in data) || (data.buggyCode is string && data.buggyCode.size() <= 800))
+        && (!('fixedHint' in data) || (data.fixedHint is string && data.fixedHint.size() <= 300))
+        && (!('expectedCheck' in data) || (data.expectedCheck is string && data.expectedCheck.size() <= 400))
+        && (!('codeLanguage' in data) || data.codeLanguage in ['python', 'javascript', 'sql', 'react'])
+        && (!('options' in data) || isBoundedStringList(data.options, 4))
+        && (!('correctIndex' in data) || (data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3))
+        && (!('cardFront' in data) || (data.cardFront is string && data.cardFront.size() <= 300))
+        && (!('cardBack' in data) || (data.cardBack is string && data.cardBack.size() <= 800))
+        && (!('cardHint' in data) || (data.cardHint is string && data.cardHint.size() <= 240))
+        && data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 160
+        && data.visualTheme in ['obsidian', 'cobalt', 'emerald', 'crimson', 'amber', 'violet']
+        && data.durationSec is int && data.durationSec >= 5 && data.durationSec <= 300
+        && (!('isAiGenerated' in data) || data.isAiGenerated is bool)
+        && (!('mediaKind' in data) || data.mediaKind in ['none', 'video_clip', 'audio_clip', 'image_slide'])
+        && (!('sourceFormat' in data) || data.sourceFormat in ['topic', 'video_clip', 'audio_clip', 'flashcards', 'screenshot', 'document', 'workspace'])
+        && (!('videoSessionId' in data) || (data.videoSessionId is string && data.videoSessionId.size() <= 120))
+        && (!('clipStartSec' in data) || (data.clipStartSec is int && data.clipStartSec >= 0 && data.clipStartSec <= 43200))
+        && (!('clipEndSec' in data) || (data.clipEndSec is int && data.clipEndSec >= 0 && data.clipEndSec <= 43200))
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 300))
+        && (!('posterFrameUrl' in data) || (data.posterFrameUrl is string && data.posterFrameUrl.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserStudyPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'shortsVibe', 'shortsAutoSpeak', 'shortsAutoAdvance',
+          'shortsFilterKind', 'shortsCourseCode', 'shortsLikedIds',
+          'shortsSavedIds', 'quizMasteryUntil100', 'colorMode', 'themePresetId',
+          'fontTheme', 'textScale', 'speechRate', 'dyslexiaFriendly',
+          'highContrast', 'simplifiedFocusMode', 'reducedMotion',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'shortsVibe', 'shortsAutoSpeak', 'shortsAutoAdvance',
+          'shortsFilterKind', 'shortsCourseCode', 'shortsLikedIds',
+          'shortsSavedIds', 'quizMasteryUntil100', 'colorMode', 'themePresetId',
+          'fontTheme', 'textScale', 'speechRate', 'dyslexiaFriendly',
+          'highContrast', 'simplifiedFocusMode', 'reducedMotion',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.shortsVibe in ['hype_mc', 'juicy_gossip', 'sports_cast', 'rapid_exam', 'visual_story']
+        && data.shortsAutoSpeak is bool
+        && data.shortsAutoAdvance is bool
+        && data.shortsFilterKind is string && data.shortsFilterKind.size() >= 1 && data.shortsFilterKind.size() <= 40
+        && data.shortsCourseCode is string && data.shortsCourseCode.size() >= 1 && data.shortsCourseCode.size() <= 24
+        && isBoundedStringList(data.shortsLikedIds, 120)
+        && isBoundedStringList(data.shortsSavedIds, 120)
+        && data.quizMasteryUntil100 is bool
+        && data.colorMode in ['light', 'dark']
+        && data.themePresetId is string && data.themePresetId.size() >= 1 && data.themePresetId.size() <= 80
+        && data.fontTheme is string && data.fontTheme.size() >= 1 && data.fontTheme.size() <= 40
+        && (data.textScale is int || data.textScale is float) && data.textScale >= 0.75 && data.textScale <= 1.75
+        && (data.speechRate is int || data.speechRate is float) && data.speechRate >= 0.5 && data.speechRate <= 2.5
+        && data.dyslexiaFriendly is bool
+        && data.highContrast is bool
+        && data.simplifiedFocusMode is bool
+        && data.reducedMotion is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedChallenge(data, uid) {
+      return data.keys().hasAll([
+          'creatorId', 'creatorName', 'title', 'courseCode', 'mode',
+          'questions', 'cards', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'creatorId', 'creatorName', 'title', 'courseCode', 'mode',
+          'questions', 'cards', 'createdAt', 'updatedAt'
+        ])
+        && data.creatorId is string && data.creatorId == uid && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && data.mode in ['duel_quiz', 'shared_deck']
+        && isBoundedMapList(data.questions, 10)
+        && isBoundedMapList(data.cards, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedChallengeEntry(data, uid, challengeId) {
+      return data.keys().hasAll([
+          'challengeId', 'uid', 'displayName', 'score', 'correctCount',
+          'totalQuestions', 'accuracyPct', 'bestCombo', 'elapsedSeconds',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'challengeId', 'uid', 'displayName', 'score', 'correctCount',
+          'totalQuestions', 'accuracyPct', 'bestCombo', 'elapsedSeconds',
+          'createdAt', 'updatedAt'
+        ])
+        && data.challengeId is string && data.challengeId == challengeId && isValidId(data.challengeId)
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.score is int && data.score >= 0 && data.score <= 5000
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 20
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 20
+        && data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100
+        && data.bestCombo is int && data.bestCombo >= 0 && data.bestCombo <= 20
+        && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 3600
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -600,6 +912,185 @@ service cloud.firestore {
             || incoming().diff(existing()).affectedKeys().hasOnly(['cards', 'bestMatchSeconds', 'optimalGuide', 'title', 'updatedAt'])
           );
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(studySetId);
+      }
+
+      match /moduleAnnotations/{annotationId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(annotationId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(annotationId)
+          && isValidModuleAnnotation(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && exists(/databases/$(database)/documents/users/$(userId)/modules/$(incoming().moduleId))
+          && get(/databases/$(database)/documents/users/$(userId)/modules/$(incoming().moduleId)).data.ownerId == request.auth.uid;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(annotationId)
+          && isValidModuleAnnotation(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().moduleId == existing().moduleId
+          && incoming().kind == existing().kind
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['noteText', 'color', 'anchorX', 'anchorY', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(annotationId);
+      }
+
+      match /voiceLessons/{lessonId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(lessonId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(lessonId)
+          && isValidVoiceLessonSession(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(lessonId)
+          && isValidVoiceLessonSession(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'persona', 'learnerStyle', 'voiceName', 'playbackSpeed',
+            'lastSummary', 'turns', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(lessonId);
+      }
+
+      match /devResources/{resourceId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(resourceId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(resourceId)
+          && isValidDevResource(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(resourceId);
+      }
+
+      match /gamification/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidGamificationProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidGamificationProfile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentStreakDays', 'longestStreakDays', 'lastStudyDate', 'activeDates',
+            'streakFreezes', 'freezeDates',
+            'totalXp', 'tutorActionsCount', 'libraryActionsCount', 'meetingActionsCount',
+            'roadmapActionsCount', 'accessibilityActionsCount', 'unlockedBadges',
+            'recentEvents', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+      }
+
+      match /studyRoadmaps/{roadmapId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(roadmapId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(roadmapId)
+          && isValidStudyRoadmap(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(roadmapId)
+          && isValidStudyRoadmap(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'stages', 'resourcesAddedCount', 'assistiveModeNotes', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(roadmapId);
+      }
+
+      match /mistakes/{mistakeId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(mistakeId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(mistakeId)
+          && isValidMistakeVaultItem(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(mistakeId)
+          && isValidMistakeVaultItem(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'userWrongAnswer', 'reflectionNote', 'mistakeCount',
+            'mastered', 'nextReviewAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(mistakeId);
+      }
+
+      match /studyShorts/{shortId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(shortId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(shortId)
+          && isValidStudyShort(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(shortId);
+      }
+
+      match /preferences/{prefId} {
+        allow get: if isOwner(userId) && isValidId(userId) && prefId == 'settings';
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && prefId == 'settings'
+          && isValidUserStudyPreferences(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && prefId == 'settings'
+          && isValidUserStudyPreferences(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isOwner(userId) && isValidId(userId) && prefId == 'settings';
+      }
+    }
+
+    match /sharedChallenges/{challengeId} {
+      allow get: if isSignedIn() && isValidId(challengeId);
+      allow list: if isSignedIn() && resource.data.creatorId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(challengeId)
+        && isValidSharedChallenge(incoming(), request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(challengeId)
+        && existing().creatorId == request.auth.uid;
+
+      match /entries/{entryId} {
+        allow get: if isSignedIn() && isValidId(challengeId) && isValidId(entryId);
+        allow list: if isSignedIn() && isValidId(challengeId) && resource.data.challengeId == challengeId;
+        allow create: if isSignedIn() && isValidId(challengeId) && isValidId(entryId)
+          && entryId == request.auth.uid
+          && isValidSharedChallengeEntry(incoming(), request.auth.uid, challengeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/sharedChallenges/$(challengeId));
+        allow update: if isSignedIn() && isValidId(challengeId) && isValidId(entryId)
+          && entryId == request.auth.uid
+          && isValidSharedChallengeEntry(incoming(), request.auth.uid, challengeId)
+          && incoming().uid == existing().uid
+          && incoming().challengeId == existing().challengeId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'score', 'correctCount', 'accuracyPct',
+            'bestCombo', 'elapsedSeconds', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isValidId(challengeId) && isValidId(entryId)
+          && entryId == request.auth.uid;
       }
     }
   }

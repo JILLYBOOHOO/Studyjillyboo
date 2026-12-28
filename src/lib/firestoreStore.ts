@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -16,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { auth, db } from './firebaseClient';
+import { deletePdfBlob } from './pdfStorage';
 
 const HEART_AMBER_PROGRAM_LABEL = 'Associate Degree in Artificial Intelligence';
 
@@ -58,31 +60,65 @@ const HEART_STARTER_TASKS = [
 ];
 import {
   TAXONOMY_FOLDERS,
+  type AudioLessonPersona,
+  type AudioLessonTurn,
+  type AudioLessonVoice,
   type CatchUpSprint,
   type ClassworkItem,
   type ClassworkStatus,
   type Course,
+  type DevResourceCategory,
+  type DevResourceItem,
+  type FixBugLanguage,
+  type GamificationEventRecord,
+  type GamificationProfile,
   type InteractiveQuiz,
+  type LearnerStyle,
   type LectureAnalysis,
   type MeetingActionItem,
   type MeetingPlatform,
   type MeetingRecord,
   type MeetingSttProvider,
+  type MistakeSourceMode,
+  type MistakeVaultItem,
+  type ModuleAnnotation,
   type ModuleGuide,
   type OptimalStudyGuide,
+  type PdfAnnotationColor,
+  type PdfAnnotationKind,
+  type PdfAnnotationSurface,
+  type PdfHighlightRect,
+  type PedagogyTechniqueId,
   type ProgressReport,
   type QuizAnswerRecord,
+  type RoadmapFlashcardSeed,
+  type RoadmapStage,
+  type RoadmapVerifiedResource,
+  type SharedChallenge,
+  type SharedChallengeCard,
+  type SharedChallengeEntry,
+  type SharedChallengeMode,
+  type SharedChallengeQuestion,
   type SmartNoteCard,
   type SmartNoteCodeSettings,
   type SpacedRepetitionCard,
   type StudyGuideStrategyId,
+  type StudyRoadmap,
   type StudySetPracticeQuestion,
   type StudySetRecord,
   type StudySetSourceType,
+  type StudyShortItem,
+  type StudyShortKind,
+  type StudyShortMediaKind,
+  type StudyShortSourceFormat,
+  type StudyShortVibe,
   type TaxonomyFolder,
   type TutorMessage,
   type TutorMode,
   type TutorThread,
+  type UnlockedBadgeRecord,
+  type UserStudyPreferences,
+  type VoiceLessonSession,
 } from '../types';
 
 const TAXONOMY_SET = new Set<string>(TAXONOMY_FOLDERS);
@@ -424,6 +460,14 @@ export function subscribeWorkspace(
     onNotes: (notes: SmartNoteCard[]) => void;
     onMeetings?: (meetings: MeetingRecord[]) => void;
     onStudySets?: (studySets: StudySetRecord[]) => void;
+    onModuleAnnotations?: (annotations: ModuleAnnotation[]) => void;
+    onVoiceLessons?: (lessons: VoiceLessonSession[]) => void;
+    onDevResources?: (resources: DevResourceItem[]) => void;
+    onGamification?: (profile: GamificationProfile | null) => void;
+    onStudyRoadmaps?: (roadmaps: StudyRoadmap[]) => void;
+    onMistakes?: (mistakes: MistakeVaultItem[]) => void;
+    onStudyShorts?: (shorts: StudyShortItem[]) => void;
+    onUserPreferences?: (prefs: UserStudyPreferences | null) => void;
     onError: (err: Error) => void;
   },
 ): () => void {
@@ -872,6 +916,410 @@ export function subscribeWorkspace(
     },
   );
 
+  const unsubModuleAnnotations = onSnapshot(
+    query(collection(db, 'users', uid, 'moduleAnnotations'), where('ownerId', '==', uid)),
+    (snap) => {
+      if (!callbacks.onModuleAnnotations) return;
+      const list: ModuleAnnotation[] = snap.docs.map((d) => {
+        const data = d.data();
+        const kind: PdfAnnotationKind = data.kind === 'sticky_note' ? 'sticky_note' : 'highlight';
+        const color: PdfAnnotationColor =
+          data.color === 'emerald' || data.color === 'sky' || data.color === 'rose'
+            ? data.color
+            : 'amber';
+        const targetSurface: PdfAnnotationSurface =
+          data.targetSurface === 'pdf_page' ? 'pdf_page' : 'document_text';
+        const rects: PdfHighlightRect[] = Array.isArray(data.rects)
+          ? data.rects.slice(0, 60).map((r: Record<string, unknown>) => ({
+              x: Number(r.x) || 0,
+              y: Number(r.y) || 0,
+              w: Number(r.w) || 0,
+              h: Number(r.h) || 0,
+            }))
+          : [];
+        return {
+          id: d.id,
+          moduleId: String(data.moduleId || ''),
+          kind,
+          color,
+          pageNumber: Math.max(1, Math.min(500, Math.round(Number(data.pageNumber) || 1))),
+          selectedText: String(data.selectedText || ''),
+          noteText: String(data.noteText || ''),
+          targetSurface,
+          anchorX: Math.max(0, Math.min(100, Number(data.anchorX) || 0)),
+          anchorY: Math.max(0, Math.min(100, Number(data.anchorY) || 0)),
+          rects,
+          sectionKey: String(data.sectionKey || ''),
+          startOffset: Math.max(0, Math.min(20000, Math.round(Number(data.startOffset) || 0))),
+          endOffset: Math.max(0, Math.min(20000, Math.round(Number(data.endOffset) || 0))),
+          createdAt: timestampToIso(data.createdAt),
+        };
+      });
+      list.sort(
+        (a, b) => a.pageNumber - b.pageNumber || a.createdAt.localeCompare(b.createdAt),
+      );
+      callbacks.onModuleAnnotations(list);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/moduleAnnotations`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubVoiceLessons = onSnapshot(
+    query(collection(db, 'users', uid, 'voiceLessons'), where('ownerId', '==', uid)),
+    (snap) => {
+      if (!callbacks.onVoiceLessons) return;
+      const items: Array<VoiceLessonSession & { _sortTime: string }> = snap.docs.map((d) => {
+        const data = d.data();
+        const persona: AudioLessonPersona =
+          data.persona === 'gossip' ||
+          data.persona === 'mc' ||
+          data.persona === 'sports' ||
+          data.persona === 'storyteller'
+            ? data.persona
+            : 'mentor';
+        const learnerStyle: LearnerStyle =
+          data.learnerStyle === 'visual' ||
+          data.learnerStyle === 'hands_on' ||
+          data.learnerStyle === 'reading'
+            ? data.learnerStyle
+            : 'auditory';
+        const voiceName: AudioLessonVoice =
+          data.voiceName === 'Puck' ||
+          data.voiceName === 'Aoede' ||
+          data.voiceName === 'Charon' ||
+          data.voiceName === 'Fenrir' ||
+          data.voiceName === 'Zephyr'
+            ? data.voiceName
+            : 'Kore';
+        return {
+          id: d.id,
+          title: String(data.title || 'Audio Lesson'),
+          courseCode: String(data.courseCode || 'GENERAL'),
+          topic: String(data.topic || 'Study Topic'),
+          persona,
+          learnerStyle,
+          voiceName,
+          playbackSpeed: Math.max(0.5, Math.min(2.0, Number(data.playbackSpeed) || 1.0)),
+          lastSummary: String(data.lastSummary || ''),
+          turns: Array.isArray(data.turns) ? (data.turns as AudioLessonTurn[]) : [],
+          createdAt: timestampToIso(data.createdAt),
+          _sortTime: timestampToIso(data.updatedAt || data.createdAt),
+        };
+      });
+      items.sort((a, b) => b._sortTime.localeCompare(a._sortTime));
+      callbacks.onVoiceLessons(items.map(({ _sortTime: _unused, ...rest }) => rest));
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/voiceLessons`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubDevResources = onSnapshot(
+    query(collection(db, 'users', uid, 'devResources'), where('ownerId', '==', uid)),
+    (snap) => {
+      if (!callbacks.onDevResources) return;
+      const list: DevResourceItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          title: String(data.title || 'Developer Resource'),
+          url: String(data.url || 'https://developer.mozilla.org'),
+          category: (data.category as DevResourceCategory) || 'Web Basics (HTML/CSS/JS)',
+          description: String(data.description || ''),
+          tags: Array.isArray(data.tags) ? data.tags.map(String) : [],
+          learnerFit: Array.isArray(data.learnerFit) ? (data.learnerFit as LearnerStyle[]) : ['reading'],
+          level:
+            data.level === 'Beginner' || data.level === 'Intermediate' ? data.level : 'All Levels',
+          howToUseSteps: Array.isArray(data.howToUseSteps) ? data.howToUseSteps.map(String) : [],
+          isBuiltIn: false,
+          createdAt: timestampToIso(data.createdAt),
+        };
+      });
+      list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      callbacks.onDevResources(list);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/devResources`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubGamification = onSnapshot(
+    query(collection(db, 'users', uid, 'gamification'), where('ownerId', '==', uid)),
+    (snap) => {
+      if (!callbacks.onGamification) return;
+      const first = snap.docs[0];
+      if (!first) {
+        callbacks.onGamification(null);
+        return;
+      }
+      const data = first.data();
+      callbacks.onGamification({
+        id: first.id,
+        currentStreakDays: Math.max(0, Number(data.currentStreakDays || 0)),
+        longestStreakDays: Math.max(0, Number(data.longestStreakDays || 0)),
+        lastStudyDate: String(data.lastStudyDate || ''),
+        activeDates: Array.isArray(data.activeDates) ? data.activeDates.map(String) : [],
+        streakFreezes: Math.max(0, Number(data.streakFreezes || 0)),
+        freezeDates: Array.isArray(data.freezeDates) ? data.freezeDates.map(String) : [],
+        totalXp: Math.max(0, Number(data.totalXp || 0)),
+        tutorActionsCount: Math.max(0, Number(data.tutorActionsCount || 0)),
+        libraryActionsCount: Math.max(0, Number(data.libraryActionsCount || 0)),
+        meetingActionsCount: Math.max(0, Number(data.meetingActionsCount || 0)),
+        roadmapActionsCount: Math.max(0, Number(data.roadmapActionsCount || 0)),
+        accessibilityActionsCount: Math.max(0, Number(data.accessibilityActionsCount || 0)),
+        unlockedBadges: Array.isArray(data.unlockedBadges)
+          ? (data.unlockedBadges as UnlockedBadgeRecord[])
+          : [],
+        recentEvents: Array.isArray(data.recentEvents)
+          ? (data.recentEvents as GamificationEventRecord[])
+          : [],
+        createdAt: timestampToIso(data.createdAt),
+      });
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/gamification`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubStudyRoadmaps = onSnapshot(
+    query(collection(db, 'users', uid, 'studyRoadmaps'), where('ownerId', '==', uid)),
+    (snap) => {
+      if (!callbacks.onStudyRoadmaps) return;
+      const items: StudyRoadmap[] = snap.docs.map((d) => {
+        const data = d.data();
+        const learnerStyle: LearnerStyle =
+          data.learnerStyle === 'auditory' ||
+          data.learnerStyle === 'visual' ||
+          data.learnerStyle === 'hands_on'
+            ? data.learnerStyle
+            : 'reading';
+        return {
+          id: d.id,
+          title: String(data.title || 'Mastery Roadmap'),
+          courseCode: String(data.courseCode || 'GENERAL'),
+          topicGoal: String(data.topicGoal || ''),
+          sourceLabel: String(data.sourceLabel || 'Topic Goal'),
+          learnerStyle,
+          assistiveModeNotes: String(data.assistiveModeNotes || ''),
+          topicSummary: String(data.topicSummary || ''),
+          detectedSyllabusUnits: Array.isArray(data.detectedSyllabusUnits)
+            ? data.detectedSyllabusUnits.map(String)
+            : [],
+          stages: Array.isArray(data.stages) ? (data.stages as RoadmapStage[]) : [],
+          verifiedResources: Array.isArray(data.verifiedResources)
+            ? (data.verifiedResources as RoadmapVerifiedResource[])
+            : [],
+          starterCards: Array.isArray(data.starterCards)
+            ? (data.starterCards as RoadmapFlashcardSeed[])
+            : [],
+          resourcesAddedCount: Math.max(0, Number(data.resourcesAddedCount || 0)),
+          createdAt: timestampToIso(data.createdAt),
+        };
+      });
+      items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      callbacks.onStudyRoadmaps(items);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/studyRoadmaps`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubMistakes = onSnapshot(
+    query(collection(db, 'users', uid, 'mistakes'), where('ownerId', '==', uid), limit(60)),
+    (snap) => {
+      if (!callbacks.onMistakes) return;
+      const items: MistakeVaultItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        const sourceMode: MistakeSourceMode =
+          data.sourceMode === 'shorts' ||
+          data.sourceMode === 'boss_rush' ||
+          data.sourceMode === 'coach'
+            ? data.sourceMode
+            : 'quiz';
+        return {
+          id: d.id,
+          courseCode: String(data.courseCode || 'GENERAL'),
+          topic: String(data.topic || 'Core Concept'),
+          prompt: String(data.prompt || ''),
+          userWrongAnswer: String(data.userWrongAnswer || ''),
+          correctAnswer: String(data.correctAnswer || ''),
+          reflectionNote: String(data.reflectionNote || ''),
+          sourceMode,
+          mistakeCount: Math.max(1, Number(data.mistakeCount || 1)),
+          mastered: Boolean(data.mastered),
+          nextReviewAt: String(data.nextReviewAt || new Date().toISOString()),
+          createdAt: timestampToIso(data.createdAt),
+        };
+      });
+      items.sort((a, b) => {
+        if (a.mastered !== b.mastered) return a.mastered ? 1 : -1;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+      callbacks.onMistakes(items);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/mistakes`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubStudyShorts = onSnapshot(
+    query(collection(db, 'users', uid, 'studyShorts'), where('ownerId', '==', uid), limit(80)),
+    (snap) => {
+      if (!callbacks.onStudyShorts) return;
+      const items: StudyShortItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        const kind: StudyShortKind =
+          data.kind === 'quiz_challenge' ||
+          data.kind === 'flashcard_flip' ||
+          data.kind === 'code_output' ||
+          data.kind === 'fix_bug' ||
+          data.kind === 'audio_story' ||
+          data.kind === 'roadmap_step'
+            ? data.kind
+            : 'concept_hook';
+        const visualTheme: StudyShortItem['visualTheme'] =
+          data.visualTheme === 'obsidian' ||
+          data.visualTheme === 'emerald' ||
+          data.visualTheme === 'crimson' ||
+          data.visualTheme === 'amber' ||
+          data.visualTheme === 'violet'
+            ? data.visualTheme
+            : 'cobalt';
+        return {
+          id: d.id,
+          kind,
+          courseCode: String(data.courseCode || 'GENERAL'),
+          topic: String(data.topic || 'Study Short'),
+          hookLine: String(data.hookLine || ''),
+          headline: String(data.headline || 'Study Short'),
+          body: String(data.body || ''),
+          spokenScript: String(data.spokenScript || ''),
+          takeaway: String(data.takeaway || ''),
+          ...(typeof data.codeOrFormula === 'string' && data.codeOrFormula
+            ? { codeOrFormula: data.codeOrFormula }
+            : {}),
+          ...(typeof data.buggyCode === 'string' && data.buggyCode
+            ? { buggyCode: data.buggyCode }
+            : {}),
+          ...(typeof data.fixedHint === 'string' && data.fixedHint
+            ? { fixedHint: data.fixedHint }
+            : {}),
+          ...(typeof data.expectedCheck === 'string' && data.expectedCheck
+            ? { expectedCheck: data.expectedCheck }
+            : {}),
+          ...(typeof data.codeLanguage === 'string' && data.codeLanguage
+            ? { codeLanguage: data.codeLanguage as FixBugLanguage }
+            : {}),
+          ...(Array.isArray(data.options) ? { options: data.options.map(String).slice(0, 4) } : {}),
+          ...(typeof data.correctIndex === 'number' ? { correctIndex: data.correctIndex } : {}),
+          ...(typeof data.cardFront === 'string' && data.cardFront ? { cardFront: data.cardFront } : {}),
+          ...(typeof data.cardBack === 'string' && data.cardBack ? { cardBack: data.cardBack } : {}),
+          ...(typeof data.cardHint === 'string' && data.cardHint ? { cardHint: data.cardHint } : {}),
+          sourceLabel: String(data.sourceLabel || 'Saved Short'),
+          visualTheme,
+          durationSec: Math.max(5, Math.min(300, Number(data.durationSec || 20))),
+          isAiGenerated: data.isAiGenerated !== false,
+          ...(typeof data.mediaKind === 'string'
+            ? { mediaKind: data.mediaKind as StudyShortMediaKind }
+            : {}),
+          ...(typeof data.sourceFormat === 'string'
+            ? { sourceFormat: data.sourceFormat as StudyShortSourceFormat }
+            : {}),
+          ...(typeof data.videoSessionId === 'string' && data.videoSessionId
+            ? { videoSessionId: data.videoSessionId }
+            : {}),
+          ...(typeof data.clipStartSec === 'number' ? { clipStartSec: data.clipStartSec } : {}),
+          ...(typeof data.clipEndSec === 'number' ? { clipEndSec: data.clipEndSec } : {}),
+          ...(typeof data.mediaUrl === 'string' && data.mediaUrl ? { mediaUrl: data.mediaUrl } : {}),
+          ...(typeof data.posterFrameUrl === 'string' && data.posterFrameUrl
+            ? { posterFrameUrl: data.posterFrameUrl }
+            : {}),
+          createdAt: timestampToIso(data.createdAt),
+        };
+      });
+      items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      callbacks.onStudyShorts(items);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/studyShorts`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
+  const unsubPreferences = onSnapshot(
+    doc(db, 'users', uid, 'preferences', 'settings'),
+    (snap) => {
+      if (!callbacks.onUserPreferences) return;
+      if (!snap.exists()) {
+        callbacks.onUserPreferences(null);
+        return;
+      }
+      const data = snap.data();
+      const vibe: StudyShortVibe =
+        data.shortsVibe === 'juicy_gossip' ||
+        data.shortsVibe === 'sports_cast' ||
+        data.shortsVibe === 'rapid_exam' ||
+        data.shortsVibe === 'visual_story'
+          ? data.shortsVibe
+          : 'hype_mc';
+      callbacks.onUserPreferences({
+        shortsVibe: vibe,
+        shortsAutoSpeak: Boolean(data.shortsAutoSpeak),
+        shortsAutoAdvance: Boolean(data.shortsAutoAdvance),
+        shortsFilterKind: String(data.shortsFilterKind || 'all'),
+        shortsCourseCode: String(data.shortsCourseCode || 'ALL'),
+        shortsLikedIds: Array.isArray(data.shortsLikedIds) ? data.shortsLikedIds.map(String) : [],
+        shortsSavedIds: Array.isArray(data.shortsSavedIds) ? data.shortsSavedIds.map(String) : [],
+        quizMasteryUntil100: data.quizMasteryUntil100 !== false,
+        colorMode: data.colorMode === 'light' ? 'light' : 'dark',
+        themePresetId: String(data.themePresetId || 'sci_fi_cobalt'),
+        fontTheme: String(data.fontTheme || 'modern'),
+        textScale: Math.max(0.85, Math.min(1.5, Number(data.textScale || 1))),
+        speechRate: Math.max(0.75, Math.min(2.0, Number(data.speechRate || 1))),
+        dyslexiaFriendly: Boolean(data.dyslexiaFriendly),
+        highContrast: Boolean(data.highContrast),
+        simplifiedFocusMode: Boolean(data.simplifiedFocusMode),
+        reducedMotion: Boolean(data.reducedMotion),
+        updatedAt: timestampToIso(data.updatedAt),
+      });
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.GET, `users/${uid}/preferences/settings`);
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    },
+  );
+
   return () => {
     unsubCourses();
     unsubTasks();
@@ -884,6 +1332,14 @@ export function subscribeWorkspace(
     unsubNotes();
     unsubMeetings();
     unsubStudySets();
+    unsubModuleAnnotations();
+    unsubVoiceLessons();
+    unsubDevResources();
+    unsubGamification();
+    unsubStudyRoadmaps();
+    unsubMistakes();
+    unsubStudyShorts();
+    unsubPreferences();
   };
 }
 
@@ -1153,7 +1609,134 @@ export async function updateModuleOrganizationDoc(
 export async function deleteModuleDoc(uid: string, moduleId: string): Promise<void> {
   const path = `users/${uid}/modules/${moduleId}`;
   try {
-    await deleteDoc(doc(db, 'users', uid, 'modules', moduleId));
+    const annSnap = await getDocs(
+      query(
+        collection(db, 'users', uid, 'moduleAnnotations'),
+        where('ownerId', '==', uid),
+        where('moduleId', '==', moduleId),
+      ),
+    );
+    if (annSnap.empty) {
+      await deleteDoc(doc(db, 'users', uid, 'modules', moduleId));
+    } else {
+      const batch = writeBatch(db);
+      for (const annDoc of annSnap.docs) {
+        batch.delete(annDoc.ref);
+      }
+      batch.delete(doc(db, 'users', uid, 'modules', moduleId));
+      await batch.commit();
+    }
+    void deletePdfBlob(moduleId);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function clampPct(val: unknown): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, Number(n.toFixed(3))));
+}
+
+export async function createModuleAnnotationDoc(
+  uid: string,
+  annotation: Omit<ModuleAnnotation, 'id' | 'createdAt'>,
+): Promise<string> {
+  const id = makeDocId('ann');
+  const path = `users/${uid}/moduleAnnotations/${id}`;
+  const kind: PdfAnnotationKind = annotation.kind === 'sticky_note' ? 'sticky_note' : 'highlight';
+  const color: PdfAnnotationColor =
+    annotation.color === 'emerald' || annotation.color === 'sky' || annotation.color === 'rose'
+      ? annotation.color
+      : 'amber';
+  const targetSurface: PdfAnnotationSurface =
+    annotation.targetSurface === 'pdf_page' ? 'pdf_page' : 'document_text';
+  const selectedText =
+    kind === 'highlight'
+      ? clampStr(annotation.selectedText, 2000, 'Highlighted passage')
+      : String(annotation.selectedText || '').trim().slice(0, 2000);
+  const noteText =
+    kind === 'sticky_note'
+      ? clampStr(annotation.noteText, 2000, 'Study note')
+      : String(annotation.noteText || '').trim().slice(0, 2000);
+  const safeRects: PdfHighlightRect[] = Array.isArray(annotation.rects)
+    ? annotation.rects.slice(0, 60).map((r) => ({
+        x: clampPct(r.x),
+        y: clampPct(r.y),
+        w: clampPct(r.w),
+        h: clampPct(r.h),
+      }))
+    : [];
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'moduleAnnotations', id), {
+      ownerId: uid,
+      moduleId: clampStr(annotation.moduleId, 128, 'mod_unknown'),
+      kind,
+      color,
+      pageNumber: Math.max(1, Math.min(500, Math.round(Number(annotation.pageNumber) || 1))),
+      selectedText,
+      noteText,
+      targetSurface,
+      anchorX: clampPct(annotation.anchorX),
+      anchorY: clampPct(annotation.anchorY),
+      rects: safeRects,
+      sectionKey: String(annotation.sectionKey || '').trim().slice(0, 120),
+      startOffset: Math.max(0, Math.min(20000, Math.round(Number(annotation.startOffset) || 0))),
+      endOffset: Math.max(0, Math.min(20000, Math.round(Number(annotation.endOffset) || 0))),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateModuleAnnotationDoc(
+  uid: string,
+  annotationId: string,
+  updates: {
+    noteText?: string;
+    color?: PdfAnnotationColor;
+    anchorX?: number;
+    anchorY?: number;
+  },
+  kind?: PdfAnnotationKind,
+): Promise<void> {
+  const path = `users/${uid}/moduleAnnotations/${annotationId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.noteText !== undefined) {
+    payload.noteText =
+      kind === 'sticky_note'
+        ? clampStr(updates.noteText, 2000, 'Study note')
+        : String(updates.noteText || '').trim().slice(0, 2000);
+  }
+  if (updates.color) {
+    payload.color =
+      updates.color === 'emerald' || updates.color === 'sky' || updates.color === 'rose'
+        ? updates.color
+        : 'amber';
+  }
+  if (typeof updates.anchorX === 'number' && Number.isFinite(updates.anchorX)) {
+    payload.anchorX = clampPct(updates.anchorX);
+  }
+  if (typeof updates.anchorY === 'number' && Number.isFinite(updates.anchorY)) {
+    payload.anchorY = clampPct(updates.anchorY);
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'moduleAnnotations', annotationId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteModuleAnnotationDoc(uid: string, annotationId: string): Promise<void> {
+  const path = `users/${uid}/moduleAnnotations/${annotationId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'moduleAnnotations', annotationId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1309,8 +1892,8 @@ export async function createQuizDoc(
 ): Promise<string> {
   const id = makeDocId('quiz');
   const path = `users/${uid}/quizzes/${id}`;
-  const safeQuestions = (quiz.questions || []).slice(0, 15);
-  const safeTotal = Math.max(1, Math.min(15, safeQuestions.length || quiz.totalQuestions || 1));
+  const safeQuestions = (quiz.questions || []).slice(0, 35);
+  const safeTotal = Math.max(1, Math.min(35, safeQuestions.length || quiz.totalQuestions || 1));
   try {
     await setDoc(doc(db, 'users', uid, 'quizzes', id), {
       ownerId: uid,
@@ -1319,8 +1902,8 @@ export async function createQuizDoc(
       topicFocus: clampStr(quiz.topicFocus, 200, 'Course Review'),
       difficulty: quiz.difficulty,
       questions: safeQuestions,
-      answers: (quiz.answers || []).slice(0, 15),
-      score: Math.max(0, Math.min(15, Math.round(Number(quiz.score) || 0))),
+      answers: (quiz.answers || []).slice(0, 35),
+      score: Math.max(0, Math.min(35, Math.round(Number(quiz.score) || 0))),
       totalQuestions: safeTotal,
       completed: Boolean(quiz.completed),
       createdAt: serverTimestamp(),
@@ -1344,8 +1927,8 @@ export async function updateQuizProgressDoc(
   const path = `users/${uid}/quizzes/${quizId}`;
   try {
     await updateDoc(doc(db, 'users', uid, 'quizzes', quizId), {
-      answers: (updates.answers || []).slice(0, 15),
-      score: Math.max(0, Math.min(15, Math.round(Number(updates.score) || 0))),
+      answers: (updates.answers || []).slice(0, 35),
+      score: Math.max(0, Math.min(35, Math.round(Number(updates.score) || 0))),
       completed: Boolean(updates.completed),
       updatedAt: serverTimestamp(),
     });
@@ -1817,6 +2400,905 @@ export async function deleteStudySetDoc(uid: string, studySetId: string): Promis
   }
 }
 
+const VALID_AUDIO_PERSONAS = new Set<AudioLessonPersona>([
+  'gossip',
+  'mc',
+  'sports',
+  'storyteller',
+  'mentor',
+]);
+const VALID_LEARNER_STYLES = new Set<LearnerStyle>([
+  'auditory',
+  'visual',
+  'hands_on',
+  'reading',
+]);
+const VALID_AUDIO_VOICES = new Set<AudioLessonVoice>([
+  'Kore',
+  'Puck',
+  'Aoede',
+  'Charon',
+  'Fenrir',
+  'Zephyr',
+]);
+const VALID_RESOURCE_CATEGORIES = new Set<DevResourceCategory>([
+  'Web Basics (HTML/CSS/JS)',
+  'React, Vite & Angular',
+  'Node, Backend & SQL',
+  'Python, AI & Statistics',
+  'UI & Animation Inspiration',
+  'GitHub Repos & Playgrounds',
+  'Entry-Level Software Guides',
+]);
+
+function sanitizeAudioTurns(turns: AudioLessonTurn[]): AudioLessonTurn[] {
+  return (turns || []).slice(-50).map((t, idx) => ({
+    id: clampStr(t.id, 64, `turn_${idx + 1}`),
+    role: t.role === 'user' ? 'user' : 'assistant',
+    text: clampStr(t.text, 5000, ''),
+    ...(t.spokenScript ? { spokenScript: clampStr(t.spokenScript, 4000, '') } : {}),
+    ...(t.personaUsed && VALID_AUDIO_PERSONAS.has(t.personaUsed)
+      ? { personaUsed: t.personaUsed }
+      : {}),
+    createdAt: clampStr(t.createdAt, 48, new Date().toISOString()),
+    ...(Array.isArray(t.suggestedLinks) && t.suggestedLinks.length > 0
+      ? {
+          suggestedLinks: t.suggestedLinks
+            .filter((lnk) => /^https?:\/\/.+/i.test(String(lnk.url || '').trim()))
+            .slice(0, 6)
+            .map((lnk) => ({
+              title: clampStr(lnk.title, 120, 'Resource'),
+              url: clampStr(lnk.url, 400, 'https://www.w3schools.com'),
+              category: clampStr(lnk.category, 60, 'Reference'),
+            })),
+        }
+      : {}),
+  }));
+}
+
+export async function createVoiceLessonDoc(
+  uid: string,
+  lesson: Omit<VoiceLessonSession, 'id' | 'createdAt'>,
+): Promise<string> {
+  const id = makeDocId('vlesson');
+  const path = `users/${uid}/voiceLessons/${id}`;
+  const persona: AudioLessonPersona = VALID_AUDIO_PERSONAS.has(lesson.persona)
+    ? lesson.persona
+    : 'mentor';
+  const learnerStyle: LearnerStyle = VALID_LEARNER_STYLES.has(lesson.learnerStyle)
+    ? lesson.learnerStyle
+    : 'auditory';
+  const voiceName: AudioLessonVoice = VALID_AUDIO_VOICES.has(lesson.voiceName)
+    ? lesson.voiceName
+    : 'Kore';
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'voiceLessons', id), {
+      ownerId: uid,
+      title: clampStr(lesson.title, 200, 'Audio Story Session'),
+      courseCode: clampStr(lesson.courseCode, 24, 'GENERAL'),
+      topic: clampStr(lesson.topic, 240, 'Study Topic'),
+      persona,
+      learnerStyle,
+      voiceName,
+      playbackSpeed: Math.max(0.5, Math.min(2.0, Number(lesson.playbackSpeed) || 1.0)),
+      lastSummary: clampStr(lesson.lastSummary, 2000, ''),
+      turns: sanitizeAudioTurns(lesson.turns),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateVoiceLessonDoc(
+  uid: string,
+  lessonId: string,
+  updates: {
+    title?: string;
+    persona?: AudioLessonPersona;
+    learnerStyle?: LearnerStyle;
+    voiceName?: AudioLessonVoice;
+    playbackSpeed?: number;
+    lastSummary?: string;
+    turns?: AudioLessonTurn[];
+  },
+): Promise<void> {
+  const path = `users/${uid}/voiceLessons/${lessonId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.title) payload.title = clampStr(updates.title, 200, 'Audio Story Session');
+  if (updates.persona && VALID_AUDIO_PERSONAS.has(updates.persona)) {
+    payload.persona = updates.persona;
+  }
+  if (updates.learnerStyle && VALID_LEARNER_STYLES.has(updates.learnerStyle)) {
+    payload.learnerStyle = updates.learnerStyle;
+  }
+  if (updates.voiceName && VALID_AUDIO_VOICES.has(updates.voiceName)) {
+    payload.voiceName = updates.voiceName;
+  }
+  if (typeof updates.playbackSpeed === 'number') {
+    payload.playbackSpeed = Math.max(0.5, Math.min(2.0, Number(updates.playbackSpeed) || 1.0));
+  }
+  if (typeof updates.lastSummary === 'string') {
+    payload.lastSummary = clampStr(updates.lastSummary, 2000, '');
+  }
+  if (updates.turns) {
+    payload.turns = sanitizeAudioTurns(updates.turns);
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'voiceLessons', lessonId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteVoiceLessonDoc(uid: string, lessonId: string): Promise<void> {
+  const path = `users/${uid}/voiceLessons/${lessonId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'voiceLessons', lessonId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createDevResourceDoc(
+  uid: string,
+  resource: Omit<DevResourceItem, 'id' | 'createdAt' | 'isBuiltIn'>,
+): Promise<string> {
+  const cleanUrl = String(resource.url || '').trim();
+  if (!/^https?:\/\/.+/i.test(cleanUrl)) {
+    throw new Error('Resource URL must start with https:// or http://');
+  }
+  const id = makeDocId('res');
+  const path = `users/${uid}/devResources/${id}`;
+  const category: DevResourceCategory = VALID_RESOURCE_CATEGORIES.has(resource.category)
+    ? resource.category
+    : 'Web Basics (HTML/CSS/JS)';
+  const learnerFit = Array.isArray(resource.learnerFit)
+    ? resource.learnerFit.filter((l) => VALID_LEARNER_STYLES.has(l)).slice(0, 4)
+    : ['reading'];
+  const level: DevResourceItem['level'] =
+    resource.level === 'Beginner' || resource.level === 'Intermediate'
+      ? resource.level
+      : 'All Levels';
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'devResources', id), {
+      ownerId: uid,
+      title: clampStr(resource.title, 160, 'Developer Resource'),
+      url: cleanUrl.slice(0, 600),
+      category,
+      description: clampStr(resource.description, 1200, 'Verified study and developer resource.'),
+      tags: clampKeywords(resource.tags),
+      learnerFit: learnerFit.length > 0 ? learnerFit : ['reading'],
+      level,
+      howToUseSteps: (resource.howToUseSteps || [])
+        .slice(0, 12)
+        .map((s) => clampStr(s, 300, ''))
+        .filter(Boolean),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteDevResourceDoc(uid: string, resourceId: string): Promise<void> {
+  const path = `users/${uid}/devResources/${resourceId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'devResources', resourceId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertGamificationDoc(
+  uid: string,
+  state: Omit<GamificationProfile, 'id' | 'createdAt'>,
+): Promise<void> {
+  const docId = 'main';
+  const ref = doc(db, 'users', uid, 'gamification', docId);
+  const path = `users/${uid}/gamification/${docId}`;
+
+  const payload = {
+    currentStreakDays: Math.max(0, Math.min(3650, Math.round(state.currentStreakDays))),
+    longestStreakDays: Math.max(0, Math.min(3650, Math.round(state.longestStreakDays))),
+    lastStudyDate: clampStr(state.lastStudyDate, 32, ''),
+    activeDates: (state.activeDates || [])
+      .map((d) => clampStr(d, 32, ''))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .slice(-365),
+    streakFreezes: Math.max(0, Math.min(20, Math.round(state.streakFreezes ?? 0))),
+    freezeDates: (state.freezeDates || [])
+      .map((d) => clampStr(d, 32, ''))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .slice(-60),
+    totalXp: Math.max(0, Math.min(10000000, Math.round(state.totalXp))),
+    tutorActionsCount: Math.max(0, Math.min(100000, Math.round(state.tutorActionsCount))),
+    libraryActionsCount: Math.max(0, Math.min(100000, Math.round(state.libraryActionsCount))),
+    meetingActionsCount: Math.max(0, Math.min(100000, Math.round(state.meetingActionsCount))),
+    roadmapActionsCount: Math.max(0, Math.min(100000, Math.round(state.roadmapActionsCount))),
+    accessibilityActionsCount: Math.max(
+      0,
+      Math.min(100000, Math.round(state.accessibilityActionsCount)),
+    ),
+    unlockedBadges: (state.unlockedBadges || []).slice(0, 50).map((b) => ({
+      id: clampStr(b.id, 64, 'badge'),
+      unlockedAt: clampStr(b.unlockedAt, 48, new Date().toISOString()),
+    })),
+    recentEvents: (state.recentEvents || []).slice(0, 40).map((ev, idx) => ({
+      id: clampStr(ev.id, 64, `evt_${idx}`),
+      source: ev.source,
+      label: clampStr(ev.label, 120, 'Study activity'),
+      xpEarned: Math.max(1, Math.min(500, Math.round(ev.xpEarned))),
+      dateIso: clampStr(ev.dateIso, 48, new Date().toISOString()),
+    })),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+const VALID_PEDAGOGY_METHODS = new Set<PedagogyTechniqueId>([
+  'kaizen',
+  'kumon_scaffolding',
+  'radical_chunking',
+  'bansho_visual',
+  'hansei_cuotiben',
+  'spaced_repetition',
+]);
+
+function sanitizeRoadmapStages(stages: RoadmapStage[]): RoadmapStage[] {
+  return (stages || []).slice(0, 12).map((st, idx) => ({
+    stageNumber: Math.max(1, Math.min(20, Math.round(Number(st.stageNumber) || idx + 1))),
+    title: clampStr(st.title, 180, `Stage ${idx + 1}`),
+    focusOutcome: clampStr(st.focusOutcome, 400, ''),
+    japaneseChineseMethod: VALID_PEDAGOGY_METHODS.has(st.japaneseChineseMethod)
+      ? st.japaneseChineseMethod
+      : 'kaizen',
+    methodTitle: clampStr(st.methodTitle, 140, 'Kaizen Micro-Mastery'),
+    methodExplanation: clampStr(st.methodExplanation, 900, ''),
+    banshoVisualModel: clampStr(st.banshoVisualModel, 1000, ''),
+    auditoryScript: clampStr(st.auditoryScript, 1500, ''),
+    kaizenMicroStep: clampStr(st.kaizenMicroStep, 500, ''),
+    kumonDrill: clampStr(st.kumonDrill, 800, ''),
+    radicalDecomposition: clampStr(st.radicalDecomposition, 800, ''),
+    activeRecallQuestions: (st.activeRecallQuestions || [])
+      .slice(0, 5)
+      .map((q) => clampStr(q, 320, ''))
+      .filter(Boolean),
+    errorReflectionPrompt: clampStr(st.errorReflectionPrompt, 400, ''),
+    spacedReviewDays: Array.isArray(st.spacedReviewDays)
+      ? st.spacedReviewDays
+          .slice(0, 6)
+          .map((d) => Math.max(1, Math.min(180, Math.round(Number(d) || 1))))
+      : [1, 3, 7, 21],
+    estimatedMinutes: Math.max(5, Math.min(240, Math.round(Number(st.estimatedMinutes) || 25))),
+    completed: Boolean(st.completed),
+    ...(st.reflectionNote ? { reflectionNote: clampStr(st.reflectionNote, 800, '') } : {}),
+  }));
+}
+
+export async function createStudyRoadmapDoc(
+  uid: string,
+  roadmap: Omit<StudyRoadmap, 'id' | 'createdAt'>,
+): Promise<string> {
+  const id = makeDocId('roadmap');
+  const path = `users/${uid}/studyRoadmaps/${id}`;
+  const learnerStyle: LearnerStyle = VALID_LEARNER_STYLES.has(roadmap.learnerStyle)
+    ? roadmap.learnerStyle
+    : 'visual';
+
+  const verifiedResources = (roadmap.verifiedResources || [])
+    .filter((r) => /^https?:\/\/.+/i.test(String(r.url || '').trim()))
+    .slice(0, 16)
+    .map((r) => ({
+      title: clampStr(r.title, 160, 'Verified Resource'),
+      url: String(r.url).trim().slice(0, 600),
+      domain: clampStr(r.domain, 120, 'reputable.org'),
+      category: VALID_RESOURCE_CATEGORIES.has(r.category)
+        ? r.category
+        : 'Python, AI & Statistics',
+      whyRecommended: clampStr(r.whyRecommended, 400, 'Verified curriculum source'),
+      learnerFit: Array.isArray(r.learnerFit)
+        ? r.learnerFit.filter((l) => VALID_LEARNER_STYLES.has(l)).slice(0, 4)
+        : ['reading'],
+    }));
+
+  const starterCards = (roadmap.starterCards || []).slice(0, 20).map((c) => ({
+    term: clampStr(c.term, 240, 'Key Concept'),
+    definition: clampStr(c.definition, 800, ''),
+    hint: clampStr(c.hint, 240, ''),
+    ...(c.exampleOrFormula ? { exampleOrFormula: clampStr(c.exampleOrFormula, 500, '') } : {}),
+  }));
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'studyRoadmaps', id), {
+      ownerId: uid,
+      title: clampStr(roadmap.title, 200, 'Mastery Roadmap'),
+      courseCode: clampStr(roadmap.courseCode, 24, 'GENERAL'),
+      topicGoal: clampStr(roadmap.topicGoal, 400, 'Mastery Plan'),
+      sourceLabel: clampStr(roadmap.sourceLabel, 200, 'Topic Goal'),
+      learnerStyle,
+      assistiveModeNotes: clampStr(roadmap.assistiveModeNotes, 1200, ''),
+      topicSummary: clampStr(roadmap.topicSummary, 3000, 'Personalized adaptive study roadmap.'),
+      detectedSyllabusUnits: (roadmap.detectedSyllabusUnits || [])
+        .slice(0, 24)
+        .map((u) => clampStr(u, 200, ''))
+        .filter(Boolean),
+      stages: sanitizeRoadmapStages(roadmap.stages),
+      verifiedResources,
+      starterCards,
+      resourcesAddedCount: Math.max(0, Math.min(30, Math.round(roadmap.resourcesAddedCount || 0))),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateStudyRoadmapDoc(
+  uid: string,
+  roadmapId: string,
+  updates: {
+    stages?: RoadmapStage[];
+    resourcesAddedCount?: number;
+    assistiveModeNotes?: string;
+  },
+): Promise<void> {
+  const path = `users/${uid}/studyRoadmaps/${roadmapId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.stages) payload.stages = sanitizeRoadmapStages(updates.stages);
+  if (typeof updates.resourcesAddedCount === 'number') {
+    payload.resourcesAddedCount = Math.max(0, Math.min(30, Math.round(updates.resourcesAddedCount)));
+  }
+  if (typeof updates.assistiveModeNotes === 'string') {
+    payload.assistiveModeNotes = clampStr(updates.assistiveModeNotes, 1200, '');
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'studyRoadmaps', roadmapId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteStudyRoadmapDoc(uid: string, roadmapId: string): Promise<void> {
+  const path = `users/${uid}/studyRoadmaps/${roadmapId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'studyRoadmaps', roadmapId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const VALID_MISTAKE_SOURCES = new Set<MistakeSourceMode>(['quiz', 'shorts', 'boss_rush', 'coach']);
+
+export async function upsertMistakeDoc(
+  uid: string,
+  existingMistakes: MistakeVaultItem[],
+  item: {
+    courseCode: string;
+    topic: string;
+    prompt: string;
+    userWrongAnswer: string;
+    correctAnswer: string;
+    reflectionNote?: string;
+    sourceMode: MistakeSourceMode;
+  },
+): Promise<string> {
+  const cleanPrompt = clampStr(item.prompt, 1000, 'Concept check');
+  const norm = cleanPrompt.toLowerCase().replace(/\s+/g, ' ').trim();
+  const match = existingMistakes.find(
+    (m) => m.prompt.toLowerCase().replace(/\s+/g, ' ').trim() === norm,
+  );
+  const nextReviewAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  if (match) {
+    const path = `users/${uid}/mistakes/${match.id}`;
+    try {
+      await updateDoc(doc(db, 'users', uid, 'mistakes', match.id), {
+        userWrongAnswer: clampStr(item.userWrongAnswer, 500, match.userWrongAnswer),
+        reflectionNote: clampStr(
+          item.reflectionNote || match.reflectionNote,
+          1000,
+          match.reflectionNote,
+        ),
+        mistakeCount: Math.max(1, Math.min(500, match.mistakeCount + 1)),
+        mastered: false,
+        nextReviewAt,
+        updatedAt: serverTimestamp(),
+      });
+      return match.id;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  const id = makeDocId('err');
+  const path = `users/${uid}/mistakes/${id}`;
+  const sourceMode: MistakeSourceMode = VALID_MISTAKE_SOURCES.has(item.sourceMode)
+    ? item.sourceMode
+    : 'quiz';
+
+  try {
+    await setDoc(doc(db, 'users', uid, 'mistakes', id), {
+      ownerId: uid,
+      courseCode: clampStr(item.courseCode, 24, 'GENERAL'),
+      topic: clampStr(item.topic, 180, 'Core Concept'),
+      prompt: cleanPrompt,
+      userWrongAnswer: clampStr(item.userWrongAnswer, 500, ''),
+      correctAnswer: clampStr(item.correctAnswer, 800, 'Review explanation'),
+      reflectionNote: clampStr(item.reflectionNote, 1000, ''),
+      sourceMode,
+      mistakeCount: 1,
+      mastered: false,
+      nextReviewAt,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateMistakeDoc(
+  uid: string,
+  mistakeId: string,
+  updates: {
+    reflectionNote?: string;
+    mastered?: boolean;
+    mistakeCount?: number;
+    nextReviewAt?: string;
+  },
+): Promise<void> {
+  const path = `users/${uid}/mistakes/${mistakeId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof updates.reflectionNote === 'string') {
+    payload.reflectionNote = clampStr(updates.reflectionNote, 1000, '');
+  }
+  if (typeof updates.mastered === 'boolean') {
+    payload.mastered = updates.mastered;
+  }
+  if (typeof updates.mistakeCount === 'number') {
+    payload.mistakeCount = Math.max(1, Math.min(500, Math.round(updates.mistakeCount)));
+  }
+  if (typeof updates.nextReviewAt === 'string') {
+    payload.nextReviewAt = clampStr(updates.nextReviewAt, 48, new Date().toISOString());
+  }
+  try {
+    await updateDoc(doc(db, 'users', uid, 'mistakes', mistakeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMistakeDoc(uid: string, mistakeId: string): Promise<void> {
+  const path = `users/${uid}/mistakes/${mistakeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'mistakes', mistakeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function makeRoomCodeId(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `DUEL-${suffix}`;
+}
+
+export async function createSharedChallengeDoc(
+  uid: string,
+  creatorName: string,
+  challenge: {
+    title: string;
+    courseCode: string;
+    mode: SharedChallengeMode;
+    questions: SharedChallengeQuestion[];
+    cards: SharedChallengeCard[];
+  },
+): Promise<string> {
+  const id = makeRoomCodeId();
+  const path = `sharedChallenges/${id}`;
+  const safeMode: SharedChallengeMode =
+    challenge.mode === 'shared_deck' ? 'shared_deck' : 'duel_quiz';
+
+  const safeQuestions = (challenge.questions || []).slice(0, 10).map((q) => {
+    const opts = (q.options || []).slice(0, 4).map((o) => clampStr(o, 180, 'Option'));
+    while (opts.length < 2) opts.push('Concept Check');
+    return {
+      prompt: clampStr(q.prompt, 400, 'Quick recall check'),
+      options: opts,
+      correctIndex: Math.max(0, Math.min(opts.length - 1, Math.round(Number(q.correctIndex) || 0))),
+      explanation: clampStr(q.explanation, 500, 'Review key concept.'),
+    };
+  });
+
+  const safeCards = (challenge.cards || []).slice(0, 20).map((c) => ({
+    term: clampStr(c.term, 200, 'Concept'),
+    definition: clampStr(c.definition, 600, ''),
+    hint: clampStr(c.hint, 200, ''),
+  }));
+
+  try {
+    await setDoc(doc(db, 'sharedChallenges', id), {
+      creatorId: uid,
+      creatorName: clampStr(creatorName, 80, 'StudyTrack Student'),
+      title: clampStr(challenge.title, 180, 'Live Classmate Duel'),
+      courseCode: clampStr(challenge.courseCode, 24, 'GENERAL'),
+      mode: safeMode,
+      questions: safeQuestions,
+      cards: safeCards,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function listMySharedChallenges(uid: string): Promise<SharedChallenge[]> {
+  const path = 'sharedChallenges';
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'sharedChallenges'),
+        where('creatorId', '==', uid),
+        limit(12),
+      ),
+    );
+    const items: SharedChallenge[] = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        creatorId: String(data.creatorId || ''),
+        creatorName: String(data.creatorName || 'Student'),
+        title: String(data.title || 'Shared Challenge'),
+        courseCode: String(data.courseCode || 'GENERAL'),
+        mode: data.mode === 'shared_deck' ? 'shared_deck' : 'duel_quiz',
+        questions: Array.isArray(data.questions) ? (data.questions as SharedChallengeQuestion[]) : [],
+        cards: Array.isArray(data.cards) ? (data.cards as SharedChallengeCard[]) : [],
+        createdAt: timestampToIso(data.createdAt),
+      };
+    });
+    items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export function subscribeSharedChallenge(
+  challengeId: string,
+  callbacks: {
+    onChallenge: (challenge: SharedChallenge | null) => void;
+    onEntries: (entries: SharedChallengeEntry[]) => void;
+    onError: (err: Error) => void;
+  },
+): () => void {
+  const cleanId = clampStr(challengeId, 128, '');
+  if (!cleanId) {
+    callbacks.onChallenge(null);
+    callbacks.onEntries([]);
+    return () => {};
+  }
+
+  const unsubDoc = onSnapshot(
+    doc(db, 'sharedChallenges', cleanId),
+    (snap) => {
+      if (!snap.exists()) {
+        callbacks.onChallenge(null);
+        return;
+      }
+      const data = snap.data();
+      callbacks.onChallenge({
+        id: snap.id,
+        creatorId: String(data.creatorId || ''),
+        creatorName: String(data.creatorName || 'Student'),
+        title: String(data.title || 'Shared Challenge'),
+        courseCode: String(data.courseCode || 'GENERAL'),
+        mode: data.mode === 'shared_deck' ? 'shared_deck' : 'duel_quiz',
+        questions: Array.isArray(data.questions) ? (data.questions as SharedChallengeQuestion[]) : [],
+        cards: Array.isArray(data.cards) ? (data.cards as SharedChallengeCard[]) : [],
+        createdAt: timestampToIso(data.createdAt),
+      });
+    },
+    (err) => {
+      callbacks.onError(err instanceof Error ? err : new Error(String(err)));
+    },
+  );
+
+  const unsubEntries = onSnapshot(
+    query(
+      collection(db, 'sharedChallenges', cleanId, 'entries'),
+      where('challengeId', '==', cleanId),
+      limit(25),
+    ),
+    (snap) => {
+      const list: SharedChallengeEntry[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          challengeId: String(data.challengeId || cleanId),
+          uid: String(data.uid || d.id),
+          displayName: String(data.displayName || 'Classmate'),
+          score: Math.max(0, Number(data.score || 0)),
+          correctCount: Math.max(0, Number(data.correctCount || 0)),
+          totalQuestions: Math.max(1, Number(data.totalQuestions || 1)),
+          accuracyPct: Math.max(0, Math.min(100, Number(data.accuracyPct || 0))),
+          bestCombo: Math.max(0, Number(data.bestCombo || 0)),
+          elapsedSeconds: Math.max(0, Number(data.elapsedSeconds || 0)),
+          createdAt: timestampToIso(data.createdAt),
+        };
+      });
+      list.sort((a, b) => b.score - a.score || a.elapsedSeconds - b.elapsedSeconds);
+      callbacks.onEntries(list);
+    },
+    (err) => {
+      callbacks.onError(err instanceof Error ? err : new Error(String(err)));
+    },
+  );
+
+  return () => {
+    unsubDoc();
+    unsubEntries();
+  };
+}
+
+export async function submitSharedChallengeEntryDoc(
+  challengeId: string,
+  uid: string,
+  entry: {
+    displayName: string;
+    score: number;
+    correctCount: number;
+    totalQuestions: number;
+    accuracyPct: number;
+    bestCombo: number;
+    elapsedSeconds: number;
+  },
+): Promise<void> {
+  const cleanChallengeId = clampStr(challengeId, 128, '');
+  const ref = doc(db, 'sharedChallenges', cleanChallengeId, 'entries', uid);
+  const path = `sharedChallenges/${cleanChallengeId}/entries/${uid}`;
+  const payload = {
+    challengeId: cleanChallengeId,
+    uid,
+    displayName: clampStr(entry.displayName, 80, 'Classmate'),
+    score: Math.max(0, Math.min(5000, Math.round(entry.score))),
+    correctCount: Math.max(0, Math.min(20, Math.round(entry.correctCount))),
+    totalQuestions: Math.max(1, Math.min(20, Math.round(entry.totalQuestions))),
+    accuracyPct: Math.max(0, Math.min(100, Math.round(entry.accuracyPct))),
+    bestCombo: Math.max(0, Math.min(20, Math.round(entry.bestCombo))),
+    elapsedSeconds: Math.max(0, Math.min(3600, Math.round(entry.elapsedSeconds))),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+const VALID_SHORT_KINDS = new Set<StudyShortKind>([
+  'concept_hook',
+  'quiz_challenge',
+  'flashcard_flip',
+  'code_output',
+  'fix_bug',
+  'audio_story',
+  'roadmap_step',
+]);
+const VALID_SHORT_THEMES = new Set<StudyShortItem['visualTheme']>([
+  'obsidian',
+  'cobalt',
+  'emerald',
+  'crimson',
+  'amber',
+  'violet',
+]);
+const VALID_SHORT_LANGS = new Set<FixBugLanguage>(['python', 'javascript', 'sql', 'react']);
+const VALID_SHORT_MEDIA = new Set<StudyShortMediaKind>([
+  'none',
+  'video_clip',
+  'audio_clip',
+  'image_slide',
+]);
+const VALID_SHORT_FORMATS = new Set<StudyShortSourceFormat>([
+  'topic',
+  'video_clip',
+  'audio_clip',
+  'flashcards',
+  'screenshot',
+  'document',
+  'workspace',
+]);
+const VALID_SHORT_VIBES = new Set<StudyShortVibe>([
+  'hype_mc',
+  'juicy_gossip',
+  'sports_cast',
+  'rapid_exam',
+  'visual_story',
+]);
+
+export async function createStudyShortsBatchDoc(
+  uid: string,
+  shorts: StudyShortItem[],
+): Promise<string[]> {
+  const safeBatch = (shorts || []).slice(0, 8);
+  if (safeBatch.length === 0) return [];
+  const path = `users/${uid}/studyShorts`;
+  try {
+    const batch = writeBatch(db);
+    const createdIds: string[] = [];
+    for (const s of safeBatch) {
+      const safeId =
+        s.id && /^[a-zA-Z0-9_-]{1,128}$/.test(s.id) ? s.id : makeDocId('short');
+      createdIds.push(safeId);
+      const kind: StudyShortKind = VALID_SHORT_KINDS.has(s.kind) ? s.kind : 'concept_hook';
+      const visualTheme: StudyShortItem['visualTheme'] = VALID_SHORT_THEMES.has(s.visualTheme)
+        ? s.visualTheme
+        : 'cobalt';
+
+      const docPayload: Record<string, unknown> = {
+        ownerId: uid,
+        kind,
+        courseCode: clampStr(s.courseCode, 24, 'GENERAL'),
+        topic: clampStr(s.topic, 120, 'Study Concept'),
+        hookLine: clampStr(s.hookLine, 240, 'Quick takeaway'),
+        headline: clampStr(s.headline, 240, 'Key Study Short'),
+        body: clampStr(s.body, 1200, ''),
+        spokenScript: clampStr(s.spokenScript || s.body, 1500, ''),
+        takeaway: clampStr(s.takeaway, 300, ''),
+        sourceLabel: clampStr(s.sourceLabel, 160, 'Study Shorts Studio'),
+        visualTheme,
+        durationSec: Math.max(5, Math.min(300, Math.round(Number(s.durationSec) || 20))),
+        isAiGenerated: s.isAiGenerated !== false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      if (s.codeOrFormula) docPayload.codeOrFormula = String(s.codeOrFormula).slice(0, 800);
+      if (s.buggyCode) docPayload.buggyCode = String(s.buggyCode).slice(0, 800);
+      if (s.fixedHint) docPayload.fixedHint = String(s.fixedHint).slice(0, 300);
+      if (s.expectedCheck) docPayload.expectedCheck = String(s.expectedCheck).slice(0, 400);
+      if (s.codeLanguage && VALID_SHORT_LANGS.has(s.codeLanguage)) {
+        docPayload.codeLanguage = s.codeLanguage;
+      }
+      if (Array.isArray(s.options) && s.options.length > 0) {
+        docPayload.options = s.options.slice(0, 4).map((o) => clampStr(o, 220, 'Choice'));
+        docPayload.correctIndex = Math.max(
+          0,
+          Math.min(3, Math.round(Number(s.correctIndex) || 0)),
+        );
+      }
+      if (s.cardFront) docPayload.cardFront = String(s.cardFront).slice(0, 300);
+      if (s.cardBack) docPayload.cardBack = String(s.cardBack).slice(0, 800);
+      if (s.cardHint) docPayload.cardHint = String(s.cardHint).slice(0, 240);
+      if (s.mediaKind && VALID_SHORT_MEDIA.has(s.mediaKind)) docPayload.mediaKind = s.mediaKind;
+      if (s.sourceFormat && VALID_SHORT_FORMATS.has(s.sourceFormat)) {
+        docPayload.sourceFormat = s.sourceFormat;
+      }
+      if (s.videoSessionId) docPayload.videoSessionId = String(s.videoSessionId).slice(0, 120);
+      if (typeof s.clipStartSec === 'number') {
+        docPayload.clipStartSec = Math.max(0, Math.min(43200, Math.round(s.clipStartSec)));
+      }
+      if (typeof s.clipEndSec === 'number') {
+        docPayload.clipEndSec = Math.max(0, Math.min(43200, Math.round(s.clipEndSec)));
+      }
+      if (s.mediaUrl) docPayload.mediaUrl = String(s.mediaUrl).slice(0, 300);
+      if (s.posterFrameUrl) docPayload.posterFrameUrl = String(s.posterFrameUrl).slice(0, 300);
+
+      batch.set(doc(db, 'users', uid, 'studyShorts', safeId), docPayload);
+    }
+    await batch.commit();
+    return createdIds;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteStudyShortDoc(uid: string, shortId: string): Promise<void> {
+  const path = `users/${uid}/studyShorts/${shortId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'studyShorts', shortId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertUserPreferencesDoc(
+  uid: string,
+  prefs: UserStudyPreferences,
+): Promise<void> {
+  const ref = doc(db, 'users', uid, 'preferences', 'settings');
+  const path = `users/${uid}/preferences/settings`;
+  const shortsVibe: StudyShortVibe = VALID_SHORT_VIBES.has(prefs.shortsVibe)
+    ? prefs.shortsVibe
+    : 'hype_mc';
+
+  const payload = {
+    shortsVibe,
+    shortsAutoSpeak: Boolean(prefs.shortsAutoSpeak),
+    shortsAutoAdvance: Boolean(prefs.shortsAutoAdvance),
+    shortsFilterKind: clampStr(prefs.shortsFilterKind, 40, 'all'),
+    shortsCourseCode: clampStr(prefs.shortsCourseCode, 24, 'ALL'),
+    shortsLikedIds: (prefs.shortsLikedIds || [])
+      .slice(0, 120)
+      .map((s) => clampStr(s, 140, ''))
+      .filter(Boolean),
+    shortsSavedIds: (prefs.shortsSavedIds || [])
+      .slice(0, 120)
+      .map((s) => clampStr(s, 140, ''))
+      .filter(Boolean),
+    quizMasteryUntil100: Boolean(prefs.quizMasteryUntil100),
+    colorMode: prefs.colorMode === 'light' ? 'light' : 'dark',
+    themePresetId: clampStr(prefs.themePresetId, 80, 'sci_fi_cobalt'),
+    fontTheme: clampStr(prefs.fontTheme, 40, 'modern'),
+    textScale: Math.max(0.75, Math.min(1.75, Number(prefs.textScale) || 1)),
+    speechRate: Math.max(0.5, Math.min(2.5, Number(prefs.speechRate) || 1)),
+    dyslexiaFriendly: Boolean(prefs.dyslexiaFriendly),
+    highContrast: Boolean(prefs.highContrast),
+    simplifiedFocusMode: Boolean(prefs.simplifiedFocusMode),
+    reducedMotion: Boolean(prefs.reducedMotion),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function clearAllUserData(uid: string): Promise<void> {
   const subcollections = [
     'courses',
@@ -1830,6 +3312,14 @@ export async function clearAllUserData(uid: string): Promise<void> {
     'notes',
     'meetings',
     'studySets',
+    'moduleAnnotations',
+    'voiceLessons',
+    'devResources',
+    'gamification',
+    'studyRoadmaps',
+    'mistakes',
+    'studyShorts',
+    'preferences',
   ] as const;
   try {
     const batch = writeBatch(db);

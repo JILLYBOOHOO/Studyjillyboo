@@ -851,6 +851,608 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ModuleAnnotation": {
+      "title": "ModuleAnnotation",
+      "description": "Inline text highlight or sticky note pinned directly onto a PDF or study module document.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["highlight", "sticky_note"]
+        },
+        "color": {
+          "type": "string",
+          "enum": ["amber", "emerald", "sky", "rose"]
+        },
+        "pageNumber": {
+          "type": "integer"
+        },
+        "selectedText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "noteText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "targetSurface": {
+          "type": "string",
+          "enum": ["pdf_page", "document_text"]
+        },
+        "anchorX": {
+          "type": "number"
+        },
+        "anchorY": {
+          "type": "number"
+        },
+        "rects": {
+          "type": "array"
+        },
+        "sectionKey": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "startOffset": {
+          "type": "integer"
+        },
+        "endOffset": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "moduleId",
+        "kind",
+        "color",
+        "pageNumber",
+        "selectedText",
+        "noteText",
+        "targetSurface",
+        "anchorX",
+        "anchorY",
+        "rects",
+        "sectionKey",
+        "startOffset",
+        "endOffset",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VoiceLessonSession": {
+      "title": "VoiceLessonSession",
+      "description": "Persistent auditory lesson and voice conversation memory session supporting persona narration, replay, and seamless continuation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "courseCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "persona": {
+          "type": "string",
+          "enum": ["gossip", "mc", "sports", "storyteller", "mentor"]
+        },
+        "learnerStyle": {
+          "type": "string",
+          "enum": ["auditory", "visual", "hands_on", "reading"]
+        },
+        "voiceName": {
+          "type": "string",
+          "enum": ["Kore", "Puck", "Aoede", "Charon", "Fenrir", "Zephyr"]
+        },
+        "playbackSpeed": {
+          "type": "number"
+        },
+        "lastSummary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "turns": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "courseCode",
+        "topic",
+        "persona",
+        "learnerStyle",
+        "voiceName",
+        "playbackSpeed",
+        "lastSummary",
+        "turns",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DevResource": {
+      "title": "DevResource",
+      "description": "User-saved verified developer, AI, or UI inspiration resource stored in the student's Resource Library.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "url": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 600,
+          "pattern": "^https?://.+"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Web Basics (HTML/CSS/JS)",
+            "React, Vite & Angular",
+            "Node, Backend & SQL",
+            "Python, AI & Statistics",
+            "UI & Animation Inspiration",
+            "GitHub Repos & Playgrounds",
+            "Entry-Level Software Guides"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "tags": {
+          "type": "array"
+        },
+        "learnerFit": {
+          "type": "array"
+        },
+        "level": {
+          "type": "string",
+          "enum": ["Beginner", "Intermediate", "All Levels"]
+        },
+        "howToUseSteps": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "url",
+        "category",
+        "description",
+        "tags",
+        "learnerFit",
+        "level",
+        "howToUseSteps",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GamificationProfile": {
+      "title": "GamificationProfile",
+      "description": "Persistent study streak ledger, XP counter, multi-tool engagement tallies, and unlockable Knowledge Badges scoped to the owning student.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "currentStreakDays": { "type": "integer" },
+        "longestStreakDays": { "type": "integer" },
+        "lastStudyDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "activeDates": { "type": "array" },
+        "streakFreezes": { "type": "integer" },
+        "freezeDates": { "type": "array" },
+        "totalXp": { "type": "integer" },
+        "tutorActionsCount": { "type": "integer" },
+        "libraryActionsCount": { "type": "integer" },
+        "meetingActionsCount": { "type": "integer" },
+        "roadmapActionsCount": { "type": "integer" },
+        "accessibilityActionsCount": { "type": "integer" },
+        "unlockedBadges": { "type": "array" },
+        "recentEvents": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "currentStreakDays",
+        "longestStreakDays",
+        "lastStudyDate",
+        "activeDates",
+        "totalXp",
+        "tutorActionsCount",
+        "libraryActionsCount",
+        "meetingActionsCount",
+        "roadmapActionsCount",
+        "accessibilityActionsCount",
+        "unlockedBadges",
+        "recentEvents",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyRoadmap": {
+      "title": "StudyRoadmap",
+      "description": "Adaptive mastery roadmap synthesized from an uploaded syllabus or topic goal with verified reputable sources, Japanese/Chinese pedagogy stages, spaced repetition schedule, and assistive scripts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "topicGoal": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "sourceLabel": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "learnerStyle": {
+          "type": "string",
+          "enum": ["auditory", "visual", "hands_on", "reading"]
+        },
+        "assistiveModeNotes": { "type": "string", "minLength": 0, "maxLength": 1200 },
+        "topicSummary": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "detectedSyllabusUnits": { "type": "array" },
+        "stages": { "type": "array" },
+        "verifiedResources": { "type": "array" },
+        "starterCards": { "type": "array" },
+        "resourcesAddedCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "courseCode",
+        "topicGoal",
+        "sourceLabel",
+        "learnerStyle",
+        "assistiveModeNotes",
+        "topicSummary",
+        "detectedSyllabusUnits",
+        "stages",
+        "verifiedResources",
+        "starterCards",
+        "resourcesAddedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MistakeVaultItem": {
+      "title": "MistakeVaultItem",
+      "description": "Cuotiben (Mistake Vault) log entry capturing missed questions, root-cause Hansei reflection notes, repetition count, and mastery status.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "userWrongAnswer": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "correctAnswer": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "reflectionNote": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "sourceMode": {
+          "type": "string",
+          "enum": ["quiz", "shorts", "boss_rush", "coach"]
+        },
+        "mistakeCount": { "type": "integer" },
+        "mastered": { "type": "boolean" },
+        "nextReviewAt": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "courseCode",
+        "topic",
+        "prompt",
+        "userWrongAnswer",
+        "correctAnswer",
+        "reflectionNote",
+        "sourceMode",
+        "mistakeCount",
+        "mastered",
+        "nextReviewAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedChallenge": {
+      "title": "SharedChallenge",
+      "description": "Shareable live classmate Speed Duel room or shared flashcard Study Deck without user PII.",
+      "type": "object",
+      "properties": {
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "mode": {
+          "type": "string",
+          "enum": ["duel_quiz", "shared_deck"]
+        },
+        "questions": { "type": "array" },
+        "cards": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "creatorId",
+        "creatorName",
+        "title",
+        "courseCode",
+        "mode",
+        "questions",
+        "cards",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedChallengeEntry": {
+      "title": "SharedChallengeEntry",
+      "description": "Single player scoreboard entry inside a SharedChallenge subcollection keyed by the participant UID.",
+      "type": "object",
+      "properties": {
+        "challengeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "score": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "accuracyPct": { "type": "integer" },
+        "bestCombo": { "type": "integer" },
+        "elapsedSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "challengeId",
+        "uid",
+        "displayName",
+        "score",
+        "correctCount",
+        "totalQuestions",
+        "accuracyPct",
+        "bestCombo",
+        "elapsedSeconds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyShort": {
+      "title": "StudyShort",
+      "description": "Custom or AI-generated bite-sized Study Short reel created from video clips, audio, flashcards, screenshots, documents, or topics.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "concept_hook",
+            "quiz_challenge",
+            "flashcard_flip",
+            "code_output",
+            "fix_bug",
+            "audio_story",
+            "roadmap_step"
+          ]
+        },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hookLine": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "body": { "type": "string", "minLength": 0, "maxLength": 1200 },
+        "spokenScript": { "type": "string", "minLength": 0, "maxLength": 1500 },
+        "takeaway": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "codeOrFormula": { "type": "string", "minLength": 0, "maxLength": 800 },
+        "buggyCode": { "type": "string", "minLength": 0, "maxLength": 800 },
+        "fixedHint": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "expectedCheck": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "codeLanguage": {
+          "type": "string",
+          "enum": ["python", "javascript", "sql", "react"]
+        },
+        "options": { "type": "array" },
+        "correctIndex": { "type": "integer" },
+        "cardFront": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "cardBack": { "type": "string", "minLength": 0, "maxLength": 800 },
+        "cardHint": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "sourceLabel": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "visualTheme": {
+          "type": "string",
+          "enum": ["obsidian", "cobalt", "emerald", "crimson", "amber", "violet"]
+        },
+        "durationSec": { "type": "integer" },
+        "isAiGenerated": { "type": "boolean" },
+        "mediaKind": {
+          "type": "string",
+          "enum": ["none", "video_clip", "audio_clip", "image_slide"]
+        },
+        "sourceFormat": {
+          "type": "string",
+          "enum": [
+            "topic",
+            "video_clip",
+            "audio_clip",
+            "flashcards",
+            "screenshot",
+            "document",
+            "workspace"
+          ]
+        },
+        "videoSessionId": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "clipStartSec": { "type": "integer" },
+        "clipEndSec": { "type": "integer" },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "posterFrameUrl": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "kind",
+        "courseCode",
+        "topic",
+        "hookLine",
+        "headline",
+        "body",
+        "spokenScript",
+        "takeaway",
+        "sourceLabel",
+        "visualTheme",
+        "durationSec",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserStudyPreferences": {
+      "title": "UserStudyPreferences",
+      "description": "Persistent user preferences for Shorts feed, Quiz Mastery mode, accessibility text scale, speech rate, and custom visual theme.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shortsVibe": {
+          "type": "string",
+          "enum": ["hype_mc", "juicy_gossip", "sports_cast", "rapid_exam", "visual_story"]
+        },
+        "shortsAutoSpeak": { "type": "boolean" },
+        "shortsAutoAdvance": { "type": "boolean" },
+        "shortsFilterKind": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "shortsCourseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "shortsLikedIds": { "type": "array" },
+        "shortsSavedIds": { "type": "array" },
+        "quizMasteryUntil100": { "type": "boolean" },
+        "colorMode": { "type": "string", "enum": ["light", "dark"] },
+        "themePresetId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fontTheme": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "textScale": { "type": "number" },
+        "speechRate": { "type": "number" },
+        "dyslexiaFriendly": { "type": "boolean" },
+        "highContrast": { "type": "boolean" },
+        "simplifiedFocusMode": { "type": "boolean" },
+        "reducedMotion": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "shortsVibe",
+        "shortsAutoSpeak",
+        "shortsAutoAdvance",
+        "shortsFilterKind",
+        "shortsCourseCode",
+        "shortsLikedIds",
+        "shortsSavedIds",
+        "quizMasteryUntil100",
+        "colorMode",
+        "themePresetId",
+        "fontTheme",
+        "textScale",
+        "speechRate",
+        "dyslexiaFriendly",
+        "highContrast",
+        "simplifiedFocusMode",
+        "reducedMotion",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -901,6 +1503,46 @@
     "/users/{userId}/studySets/{studySetId}": {
       "schema": { "$ref": "#/entities/StudySet" },
       "description": "Quizlet-inspired study sets with optimal study guides, SM-2 spaced repetition flashcard decks, match game high scores, and practice tests."
+    },
+    "/users/{userId}/moduleAnnotations/{annotationId}": {
+      "schema": { "$ref": "#/entities/ModuleAnnotation" },
+      "description": "Inline PDF and document highlights and sticky notes scoped to the owning student and parent module."
+    },
+    "/users/{userId}/voiceLessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/VoiceLessonSession" },
+      "description": "Saved auditory lessons and persistent voice conversation sessions for replay and resuming where left off."
+    },
+    "/users/{userId}/devResources/{resourceId}": {
+      "schema": { "$ref": "#/entities/DevResource" },
+      "description": "Custom verified developer, AI, and UI inspiration links added by the student."
+    },
+    "/users/{userId}/gamification/{docId}": {
+      "schema": { "$ref": "#/entities/GamificationProfile" },
+      "description": "Persistent study streak history, streak freezes, XP, activity counts, and earned Knowledge Badges scoped strictly to the owning student."
+    },
+    "/users/{userId}/studyRoadmaps/{roadmapId}": {
+      "schema": { "$ref": "#/entities/StudyRoadmap" },
+      "description": "Adaptive study roadmaps combining uploaded syllabus/topics, verified reputable sources, Japanese/Chinese teaching methods, and spaced repetition."
+    },
+    "/users/{userId}/mistakes/{mistakeId}": {
+      "schema": { "$ref": "#/entities/MistakeVaultItem" },
+      "description": "Auto-collected Cuotiben Mistake Vault items with root-cause reflections and mastery status."
+    },
+    "/users/{userId}/studyShorts/{shortId}": {
+      "schema": { "$ref": "#/entities/StudyShort" },
+      "description": "Saved custom and AI-generated Study Shorts created from video clips, audio, flashcards, screenshots, or topics."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserStudyPreferences" },
+      "description": "Singleton user preference settings synced across sessions and devices."
+    },
+    "/sharedChallenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/SharedChallenge" },
+      "description": "Shareable live classmate Speed Duel room or shared flashcard Study Deck."
+    },
+    "/sharedChallenges/{challengeId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/SharedChallengeEntry" },
+      "description": "Live duel scoreboard entry owned by the competing participant UID."
     }
   }
 }

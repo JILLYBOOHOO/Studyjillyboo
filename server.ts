@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import http from 'http';
 import express from 'express';
 import type { Request, Response } from 'express';
 import helmet from 'helmet';
@@ -6,8 +7,17 @@ import fs from 'fs';
 import path from 'path';
 import dns from 'dns/promises';
 import net from 'net';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import multer from 'multer';
-import { GoogleGenAI, Type, createPartFromUri } from '@google/genai';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  GoogleGenAI,
+  Modality,
+  Type,
+  createPartFromUri,
+  type LiveServerMessage,
+} from '@google/genai';
 import { buildChromeExtensionZip } from './server/extensionBundle.ts';
 import {
   SESSION_TTL_MS,
@@ -88,7 +98,34 @@ const ai = new GoogleGenAI({
 });
 
 const MODEL_NAME = 'gemini-4-hydrogen';
+const FALLBACK_MODEL_NAME = 'gemini-3.1-flash-lite';
 const TRANSCRIBE_MODEL = MODEL_NAME;
+
+async function generateContentResilient(
+  params: Parameters<typeof ai.models.generateContent>[0],
+) {
+  const primary = params.model || MODEL_NAME;
+  const modelsToTry = primary === FALLBACK_MODEL_NAME ? [primary] : [primary, FALLBACK_MODEL_NAME];
+  let lastErr: unknown;
+  for (const model of modelsToTry) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await ai.models.generateContent({ ...params, model });
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isTransient =
+          msg.includes('503') ||
+          msg.includes('UNAVAILABLE') ||
+          msg.includes('429') ||
+          msg.includes('RESOURCE_EXHAUSTED');
+        if (!isTransient) throw err;
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
 
 const LATEX_GUIDANCE =
   ' When writing mathematical formulas, Discrete Math logic/set expressions (e.g., $\\forall x \\in S$, $p \\rightarrow q$, $A \\subseteq B$), Probability/Statistics equations (e.g., $P(A|B) = \\frac{P(B|A)P(A)}{P(B)}$, $\\mu$, $\\sigma^2$), linear algebra ($\\mathbf{W}\\mathbf{x} + \\mathbf{b}$), or ML loss/gradient formulas ($$\\nabla_\\theta J(\\theta)$$), format math using standard KaTeX-compatible LaTeX wrapped in $...$ for inline math and $$...$$ for display equations. Never wrap plain dollar currency amounts (like $50) or programming source code in LaTeX math delimiters.';
@@ -122,6 +159,8 @@ function extractIpynbText(rawJson: string): string {
   }
 }
 
+const execFileAsync = promisify(execFile);
+
 function guessMimeType(filePath: string, originalName: string, providedMime?: string): string {
   const ext = path.extname(originalName || filePath).toLowerCase();
   const map: Record<string, string> = {
@@ -142,6 +181,36 @@ function guessMimeType(filePath: string, originalName: string, providedMime?: st
     '.py': 'text/plain',
     '.ipynb': 'text/plain',
     '.json': 'application/json',
+    '.html': 'text/html',
+    '.htm': 'text/html',
+    '.css': 'text/css',
+    '.scss': 'text/plain',
+    '.js': 'text/javascript',
+    '.jsx': 'text/plain',
+    '.mjs': 'text/javascript',
+    '.ts': 'text/plain',
+    '.tsx': 'text/plain',
+    '.sql': 'text/plain',
+    '.java': 'text/plain',
+    '.c': 'text/plain',
+    '.cpp': 'text/plain',
+    '.h': 'text/plain',
+    '.cs': 'text/plain',
+    '.go': 'text/plain',
+    '.rs': 'text/plain',
+    '.rb': 'text/plain',
+    '.php': 'text/plain',
+    '.sh': 'text/plain',
+    '.yaml': 'text/plain',
+    '.yml': 'text/plain',
+    '.xml': 'text/xml',
+    '.svg': 'text/plain',
+    '.rtf': 'text/plain',
+    '.tex': 'text/plain',
+    '.r': 'text/plain',
+    '.swift': 'text/plain',
+    '.kt': 'text/plain',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
@@ -154,6 +223,41 @@ function guessMimeType(filePath: string, originalName: string, providedMime?: st
   return 'text/plain';
 }
 
+async function extractReadableTextFromUpload(filePath: string, ext: string): Promise<string> {
+  if (ext === '.docx') {
+    try {
+      const { stdout } = await execFileAsync('unzip', ['-p', filePath, 'word/document.xml'], {
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      const cleaned = stdout
+        .replace(/<\/w:p>/g, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/[ \t]+/g, ' ')
+        .trim();
+      if (cleaned.length >= 20) return cleaned;
+    } catch {
+      // fall through to generic UTF-8 scan
+    }
+  }
+  const buf = fs.readFileSync(filePath);
+  const raw = buf.toString('utf8');
+  if (ext === '.ipynb') {
+    return extractIpynbText(raw);
+  }
+  if (ext === '.rtf') {
+    return raw
+      .replace(/\\par[d]?/g, '\n')
+      .replace(/\\[a-z]+-?\d* ?/g, ' ')
+      .replace(/[{}]/g, '')
+      .trim();
+  }
+  // Strip null bytes / unprintable control noise if a semi-binary doc format was dropped
+  return raw.replace(/\u0000/g, '').replace(/[\x01-\x08\x0B\x0C\x0E-\x1F]/g, ' ');
+}
+
 function safeUnlink(filePath?: string) {
   if (!filePath) return;
   try {
@@ -164,7 +268,18 @@ function safeUnlink(filePath?: string) {
 }
 
 function extractGeminiError(err: unknown): { status: number; message: string } {
-  const msg = err instanceof Error ? err.message : String(err);
+  const rawObj =
+    err && typeof err === 'object'
+      ? (err as { message?: unknown; error?: { message?: unknown } })
+      : null;
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof rawObj?.message === 'string' && rawObj.message
+        ? rawObj.message
+        : typeof rawObj?.error?.message === 'string' && rawObj.error.message
+          ? rawObj.error.message
+          : String(err);
   if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
     return {
       status: 403,
@@ -1078,6 +1193,9 @@ app.post('/api/tutor/chat', async (req: Request, res: Response) => {
 
     const question = String(req.body.question || '').trim();
     const courseFilter = String(req.body.courseFilter || 'ALL').trim();
+    const requestedModel = String(req.body.model || 'gemini-4-hydrogen').trim();
+    const customSystemInstruction = String(req.body.systemInstruction || '').trim().slice(0, 2000);
+    const useWebSearch = Boolean(req.body.useWebSearch);
     const history = Array.isArray(req.body.history) ? req.body.history : [];
     const lectures = Array.isArray(req.body.lectures) ? req.body.lectures : [];
     const modules = Array.isArray(req.body.modules) ? req.body.modules : [];
@@ -1086,6 +1204,71 @@ app.post('/api/tutor/chat', async (req: Request, res: Response) => {
 
     if (!question) {
       res.status(400).json({ error: 'Please enter a question about your course materials.' });
+      return;
+    }
+
+    const ALLOWED_FREE_CHAT_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+    const chosenModel = useWebSearch
+      ? 'gemini-4-hydrogen'
+      : ALLOWED_FREE_CHAT_MODELS.has(requestedModel)
+        ? requestedModel
+        : 'gemini-4-hydrogen';
+
+    const roleDirective = customSystemInstruction
+      ? `Active Chatbot Persona / Role Instruction: ${customSystemInstruction}\n\n`
+      : '';
+
+    // Google Search Grounding mode (uses gemini-4-hydrogen + { googleSearch: {} } with multi-turn contents)
+    if (useWebSearch) {
+      const priorTurns = history
+        .slice(-12, -1)
+        .filter(
+          (m: { role?: string; text?: string }) =>
+            m && typeof m.text === 'string' && m.text.trim().length > 0,
+        )
+        .map((m: { role: string; text: string }) => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          parts: [{ text: m.text.slice(0, 4000) }],
+        }));
+
+      const courseHint =
+        courseFilter && courseFilter !== 'ALL' ? ` (Course Focus: ${courseFilter})` : '';
+
+      const response = await generateContentResilient({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          ...priorTurns,
+          { role: 'user', parts: [{ text: `${question}${courseHint}` }] },
+        ],
+        config: {
+          systemInstruction: `${roleDirective}You are StudyTrack AI's live web-grounded study assistant. Use Google Search to verify up-to-date facts, libraries, documentation, research papers, or current events. Provide clear, accurate, beginner-friendly explanations with step-by-step clarity.${LATEX_GUIDANCE}`,
+          tools: [{ googleSearch: {} }],
+        },
+      });
+
+      const rawChunks =
+        response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+      const seenUris = new Set<string>();
+      const webSources: Array<{ uri: string; title: string }> = [];
+      for (const chunk of rawChunks) {
+        const uri = chunk?.web?.uri;
+        if (uri && !seenUris.has(uri)) {
+          seenUris.add(uri);
+          webSources.push({
+            uri,
+            title: String(chunk.web?.title || new URL(uri).hostname).slice(0, 140),
+          });
+        }
+      }
+
+      res.json({
+        answer:
+          (response.text || '').trim() ||
+          'I could not generate a search-grounded answer right now. Please try rephrasing.',
+        citations: [],
+        webSources,
+        modelUsed: 'gemini-4-hydrogen (Google Search)',
+      });
       return;
     }
 
@@ -1134,7 +1317,7 @@ app.post('/api/tutor/chat', async (req: Request, res: Response) => {
     }));
 
     const historyText = history
-      .slice(-8)
+      .slice(-10)
       .map((m: { role: string; text: string }) => `${m.role === 'user' ? 'Student' : 'Chatbot'}: ${m.text}`)
       .join('\n');
 
@@ -1163,12 +1346,12 @@ app.post('/api/tutor/chat', async (req: Request, res: Response) => {
       required: ['answer', 'citations'],
     };
 
-    const response = await ai.models.generateContent({
-      model: MODEL_NAME,
+    const response = await generateContentResilient({
+      model: chosenModel,
       contents: `Course Focus: ${courseFilter}\n\nCurriculum Outline:\n${HEART_AMBER_CURRICULUM_CONTEXT}\n\nUploaded Zoom Lecture Transcripts & Summaries:\n${JSON.stringify(lectureDocs)}\n\nUploaded Module Files & Breakdowns:\n${JSON.stringify(moduleDocs)}\n\nSaved Smart Notebook Cards:\n${JSON.stringify(noteDocs)}\n\nRecent Course Emails:\n${JSON.stringify(emailDocs)}\n\nConversation History:\n${historyText}\n\nStudent Question: ${question}`,
       config: {
         systemInstruction:
-          `You are the student’s personal AI Associate Degree Study Chatbot for HEART/NSTA Amber Academy in Jamaica. Answer questions accurately using their uploaded Zoom lecture transcripts, module files, and lecturer emails whenever relevant. If a concept is from their official syllabus but not uploaded yet, explain it clearly from AI fundamentals and mention which file/module they can upload next. Always populate citations using the exact id, kind, title, and courseCode of the materials you referenced.${LATEX_GUIDANCE}`,
+          `${roleDirective}You are the student’s personal AI Associate Degree Study Chatbot for HEART/NSTA Amber Academy in Jamaica. Answer questions accurately using their uploaded Zoom lecture transcripts, module files, and lecturer emails whenever relevant. If a concept is from their official syllabus but not uploaded yet, explain it clearly from AI fundamentals and mention which file/module they can upload next. Always populate citations using the exact id, kind, title, and courseCode of the materials you referenced.${LATEX_GUIDANCE}`,
         responseMimeType: 'application/json',
         responseSchema: chatSchema,
       },
@@ -1178,6 +1361,8 @@ app.post('/api/tutor/chat', async (req: Request, res: Response) => {
     res.json({
       answer: parsed.answer || 'I could not generate an answer right now. Please try rephrasing.',
       citations: Array.isArray(parsed.citations) ? parsed.citations : [],
+      webSources: [],
+      modelUsed: chosenModel,
     });
   } catch (err) {
     const gErr = extractGeminiError(err);
@@ -4153,7 +4338,7 @@ app.post('/api/code/assist', async (req: Request, res: Response) => {
 
     const directive = actionDirective[action] || actionDirective.visual_trace;
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentResilient({
       model: MODEL_NAME,
       contents: `Action: ${action}
 Target Language: ${language}
@@ -4431,7 +4616,7 @@ app.post('/api/github/gist', async (req: Request, res: Response) => {
   }
 });
 
-// Gemini Natural Text-to-Speech (TalkBack Read Aloud) returning WAV audio
+// Gemini Natural Text-to-Speech (TalkBack & Story Studio) returning WAV audio
 app.post('/api/tts/speak', async (req: Request, res: Response) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -4445,23 +4630,49 @@ app.post('/api/tts/speak', async (req: Request, res: Response) => {
       return;
     }
 
-    const allowedVoices = new Set(['Kore', 'Puck', 'Aoede', 'Charon', 'Fenrir']);
+    const allowedVoices = new Set(['Kore', 'Puck', 'Aoede', 'Charon', 'Fenrir', 'Zephyr']);
     const voiceName = allowedVoices.has(String(req.body.voiceName || ''))
       ? String(req.body.voiceName)
       : 'Kore';
+    const style = String(req.body.style || '').trim().slice(0, 260);
 
-    const ttsResp = await ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: `Read the following study walkthrough clearly and naturally for a visual learner:\n\n${text}`,
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName },
+    let ttsResp;
+    try {
+      const contentsPayload = style
+        ? ([
+            {
+              role: 'user',
+              parts: [{ text, speechMetadata: { style } }],
+            },
+          ] as unknown as string)
+        : `Read the following study walkthrough clearly and naturally:\n\n${text}`;
+
+      ttsResp = await ai.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: contentsPayload,
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
           },
         },
-      },
-    });
+      });
+    } catch {
+      ttsResp = await ai.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: style ? `[Style direction: ${style}]\n\n${text}` : text,
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+    }
 
     const part = ttsResp.candidates?.[0]?.content?.parts?.[0];
     const inlineAudio = part?.inlineData;
@@ -4473,6 +4684,394 @@ app.post('/api/tts/speak', async (req: Request, res: Response) => {
     res.json({
       mimeType: inlineAudio.mimeType || 'audio/wav',
       audioBase64: inlineAudio.data,
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+const VERIFIED_RESOURCE_ALLOWLIST: Array<{
+  title: string;
+  url: string;
+  category: string;
+  keywords: string[];
+}> = [
+  {
+    title: 'W3Schools · Python & Data Science',
+    url: 'https://www.w3schools.com/python/',
+    category: 'Python & AI',
+    keywords: ['python', 'pandas', 'numpy', 'loop', 'function', 'list', 'dict', 'csv', 'file'],
+  },
+  {
+    title: 'W3Schools · Statistics Tutorial',
+    url: 'https://www.w3schools.com/statistics/',
+    category: 'Statistics',
+    keywords: ['statistics', 'stat', 'mean', 'median', 'std', 'variance', 'probability', 'regression', 'bayes', 'distribution', 'p-value', 'correlation'],
+  },
+  {
+    title: 'Khan Academy · Statistics & Probability',
+    url: 'https://www.khanacademy.org/math/statistics-probability',
+    category: 'Statistics',
+    keywords: ['statistics', 'stat', 'probability', 'bayes', 'hypothesis', 'chi', 'anova', 'normal', 'z-score'],
+  },
+  {
+    title: 'StatQuest · Plain-English ML & Stats',
+    url: 'https://statquest.org/',
+    category: 'Statistics & ML',
+    keywords: ['stat', 'machine learning', 'ml', 'pca', 'gradient', 'regression', 'classification', 'neural', 'decision tree'],
+  },
+  {
+    title: 'W3Schools · HTML, CSS & JavaScript',
+    url: 'https://www.w3schools.com/',
+    category: 'Web Foundations',
+    keywords: ['html', 'css', 'javascript', 'js', 'dom', 'flexbox', 'grid', 'web', 'frontend'],
+  },
+  {
+    title: 'MDN Web Docs · Web Development',
+    url: 'https://developer.mozilla.org/en-US/docs/Learn_web_development',
+    category: 'Web Foundations',
+    keywords: ['html', 'css', 'javascript', 'js', 'dom', 'fetch', 'api', 'browser', 'accessibility', 'web'],
+  },
+  {
+    title: 'React Official Docs (react.dev)',
+    url: 'https://react.dev/learn',
+    category: 'Frontend Frameworks',
+    keywords: ['react', 'hook', 'usestate', 'useeffect', 'jsx', 'component', 'props', 'state'],
+  },
+  {
+    title: 'Vite Official Guide',
+    url: 'https://vite.dev/guide/',
+    category: 'Frontend Frameworks',
+    keywords: ['vite', 'react', 'bundler', 'frontend', 'npm', 'typescript'],
+  },
+  {
+    title: 'Angular Official Tutorials',
+    url: 'https://angular.dev/tutorials',
+    category: 'Frontend Frameworks',
+    keywords: ['angular', 'signals', 'typescript', 'component', 'spa'],
+  },
+  {
+    title: 'Node.js Learn Portal',
+    url: 'https://nodejs.org/en/learn/getting-started/introduction-to-nodejs',
+    category: 'Backend & APIs',
+    keywords: ['node', 'nodejs', 'express', 'server', 'backend', 'api', 'npm', 'rest'],
+  },
+  {
+    title: 'W3Schools · SQL Interactive Tutorial',
+    url: 'https://www.w3schools.com/sql/',
+    category: 'Databases & SQL',
+    keywords: ['sql', 'select', 'join', 'database', 'postgres', 'sqlite', 'table', 'query'],
+  },
+  {
+    title: 'SQLBolt · Visual SQL Practice',
+    url: 'https://sqlbolt.com/',
+    category: 'Databases & SQL',
+    keywords: ['sql', 'database', 'join', 'where', 'group by', 'postgres'],
+  },
+  {
+    title: 'Kaggle Learn · Python, Pandas & ML',
+    url: 'https://www.kaggle.com/learn',
+    category: 'AI & Data Science',
+    keywords: ['ai', 'ml', 'machine learning', 'kaggle', 'pandas', 'deep learning', 'python', 'nlp', 'data'],
+  },
+  {
+    title: 'Hugging Face · Transformers & NLP Course',
+    url: 'https://huggingface.co/learn',
+    category: 'AI & NLP',
+    keywords: ['nlp', 'transformer', 'bert', 'llm', 'tokenization', 'embedding', 'hugging face', 'chatbot', 'ai'],
+  },
+  {
+    title: 'Scikit-learn User Guide',
+    url: 'https://scikit-learn.org/stable/user_guide.html',
+    category: 'AI & ML',
+    keywords: ['scikit', 'sklearn', 'regression', 'classification', 'clustering', 'train', 'test', 'model'],
+  },
+  {
+    title: 'Google Colab · Free Python Notebooks',
+    url: 'https://colab.research.google.com/',
+    category: 'AI & Python Tools',
+    keywords: ['colab', 'jupyter', 'notebook', 'python', 'pytorch', 'gpu', 'ai'],
+  },
+  {
+    title: 'CodePen · Interactive UI & CSS Snippets',
+    url: 'https://codepen.io/trending',
+    category: 'UI Inspiration',
+    keywords: ['ui', 'animation', 'css', 'codepen', 'button', 'card', 'theme', 'layout'],
+  },
+  {
+    title: 'Animista · CSS Keyframes Generator',
+    url: 'https://animista.net/play/basic',
+    category: 'UI Animations',
+    keywords: ['animation', 'animista', 'css', 'keyframes', 'transition', 'hover', 'ui', 'button'],
+  },
+  {
+    title: 'Uiverse · Open-Source Animated UI Components',
+    url: 'https://uiverse.io/',
+    category: 'UI Inspiration',
+    keywords: ['button', 'ui', 'theme', 'card', 'toggle', 'css', 'tailwind', 'animation'],
+  },
+  {
+    title: 'GitHub Trending · Open-Source Projects',
+    url: 'https://github.com/trending',
+    category: 'Open Source',
+    keywords: ['github', 'repo', 'open source', 'library', 'code', 'project', 'git'],
+  },
+];
+
+function matchVerifiedLinksForTopic(
+  topic: string,
+  question: string,
+  extraKeywords: string[] = [],
+): Array<{ title: string; url: string; category: string }> {
+  const haystack = `${topic} ${question} ${extraKeywords.join(' ')}`.toLowerCase();
+  const scored = VERIFIED_RESOURCE_ALLOWLIST.map((item) => {
+    let score = 0;
+    for (const kw of item.keywords) {
+      if (haystack.includes(kw)) score += kw.length > 3 ? 3 : 2;
+    }
+    return { item, score };
+  })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map(({ item }) => ({ title: item.title, url: item.url, category: item.category }));
+
+  if (scored.length > 0) return scored;
+  return [
+    {
+      title: 'W3Schools · Coding & Statistics Tutorials',
+      url: 'https://www.w3schools.com/',
+      category: 'Foundations',
+    },
+    {
+      title: 'MDN Web Docs · Web Development',
+      url: 'https://developer.mozilla.org/en-US/docs/Learn_web_development',
+      category: 'Web Foundations',
+    },
+    {
+      title: 'Kaggle Learn · Free AI & Python Courses',
+      url: 'https://www.kaggle.com/learn',
+      category: 'AI & Python',
+    },
+  ];
+}
+
+// Auditory Story & Persona Lesson Generator with Memory Continuation
+app.post('/api/audio-lesson/generate', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const topic = String(req.body.topic || '').trim().slice(0, 240);
+    const courseCode = String(req.body.courseCode || 'ALL').trim().slice(0, 24);
+    const persona = String(req.body.persona || 'gossip').trim();
+    const learnerStyle = String(req.body.learnerStyle || 'auditory').trim();
+    const question = String(req.body.question || '').trim().slice(0, 1200);
+    const resumeMode = Boolean(req.body.resumeMode);
+
+    const currentTurns = Array.isArray(req.body.currentTurns) ? req.body.currentTurns.slice(-14) : [];
+    const previousSessions = Array.isArray(req.body.previousSessions)
+      ? req.body.previousSessions.slice(0, 5)
+      : [];
+    const lectures = Array.isArray(req.body.lectures) ? req.body.lectures.slice(0, 8) : [];
+    const modules = Array.isArray(req.body.modules) ? req.body.modules.slice(0, 8) : [];
+
+    if (!topic && !question && previousSessions.length === 0) {
+      res.status(400).json({ error: 'Provide a topic, question, or previous session to continue.' });
+      return;
+    }
+
+    const personaGuides: Record<string, { label: string; rules: string; ttsStyle: string }> = {
+      gossip: {
+        label: 'Juicy Gossip / Bestie Tea',
+        rules:
+          'Explain the concept like a playful, expressive best friend spilling unforgettable "tea" and behind-the-scenes drama between the concepts (e.g., "Okay listen—Mean and Median used to get along until that one Billionaire Outlier crashed the group chat..."). Super relatable, simple everyday words, funny yet 100% technically accurate.',
+        ttsStyle:
+          'Speak like an expressive, warm friend sharing exciting gossip—vivid pitch changes, playful pauses, clear enunciation, conversational rhythm.',
+      },
+      mc: {
+        label: 'Hype Event MC',
+        rules:
+          'Explain like a charismatic stage MC hosting a live crowd—call-and-response energy, punchy rhythm, hyping each step of the code, math, or architecture so the listener remembers every move effortlessly.',
+        ttsStyle:
+          'Deliver with charismatic, rhythmic event MC energy—punchy emphasis on key terms, upbeat pacing, clean crowd-engaging cadence.',
+      },
+      sports: {
+        label: 'World Cup / Olympics Broadcaster',
+        rules:
+          'Call the concept like high-stakes World Cup or Olympic championship commentary! Variables pass to functions, probabilities compete for the podium, neural nets sprint toward the goal—exciting play-by-play while keeping every technical rule crystal clear.',
+        ttsStyle:
+          'Deliver with thrilling World Cup / Olympic sports commentator excitement—dynamic build-up, crisp play-by-play clarity, celebratory emphasis on takeaways.',
+      },
+      storyteller: {
+        label: 'Cinematic Storyteller',
+        rules:
+          'Turn the topic into a short vivid narrative with characters, tension, and an "aha!" resolution so the listener builds an effortless mental movie.',
+        ttsStyle:
+          'Speak like an engaging documentary/podcast storyteller—warm, smooth, vivid imagery, gentle dramatic pauses.',
+      },
+      mentor: {
+        label: 'Calm Study Friend',
+        rules:
+          'Speak like a patient, crystal-clear study partner who breaks scary jargon down into everyday English with zero condescension.',
+        ttsStyle:
+          'Speak calmly, clearly, and encouragingly like a helpful tutor sitting beside the student.',
+      },
+    };
+
+    const learnerGuides: Record<string, string> = {
+      auditory:
+        'AUDITORY LEARNER FIT: Use memorable soundbites, rhythmic analogies, verbal step cues ("First... Next... Finally..."), and ask one quick conversational check question at the end.',
+      visual:
+        'VISUAL LEARNER FIT: Paint concrete mental pictures, spatial shapes, flow arrows, and clear layout imagery so the learner can picture it in their head immediately.',
+      hands_on:
+        'HANDS-ON BUILDER FIT: Include a tiny 3–6 line runnable mini-experiment or quick step they can immediately test in Python, JS, HTML/CSS, or SQL.',
+      reading:
+        'STRUCTURED READER FIT: Organize the written breakdown with crisp numbered takeaways, clear definitions, and quick reference rules.',
+    };
+
+    const chosenPersona = personaGuides[persona] || personaGuides.gossip;
+    const chosenLearnerGuide = learnerGuides[learnerStyle] || learnerGuides.auditory;
+
+    const memoryContext = previousSessions
+      .map((s: Record<string, unknown>, i: number) => {
+        const sTurns = Array.isArray(s.turns) ? s.turns.slice(-4) : [];
+        const snippets = sTurns
+          .map(
+            (t: Record<string, unknown>) =>
+              `  - ${t.role === 'user' ? 'Student' : 'Tutor'}: ${String(t.text || '').slice(0, 260)}`,
+          )
+          .join('\n');
+        return `Saved Session ${i + 1}: "${String(s.title || s.topic || 'Session')}" (Topic: ${String(s.topic || '')}, Course: ${String(s.courseCode || 'ALL')})\nSummary: ${String(s.lastSummary || '')}\nRecent turns:\n${snippets}`;
+      })
+      .join('\n\n');
+
+    const currentHistoryBlock = currentTurns
+      .map(
+        (t: Record<string, unknown>) =>
+          `${t.role === 'user' ? 'Student' : 'Tutor'}: ${String(t.text || '').slice(0, 500)}`,
+      )
+      .join('\n');
+
+    const materialsSnippet = [
+      ...lectures
+        .filter((l: Record<string, unknown>) => courseCode === 'ALL' || l.courseCode === courseCode)
+        .slice(0, 3)
+        .map(
+          (l: Record<string, unknown>) =>
+            `Lecture (${String(l.courseCode || '')}): ${String(l.title || '')} — ${String(l.plainEnglishSummary || '').slice(0, 350)}`,
+        ),
+      ...modules
+        .filter((m: Record<string, unknown>) => courseCode === 'ALL' || m.courseCode === courseCode)
+        .slice(0, 3)
+        .map(
+          (m: Record<string, unknown>) =>
+            `Module (${String(m.courseCode || '')}): ${String(m.title || '')} — ${String(m.overview || '').slice(0, 350)}`,
+        ),
+    ].join('\n');
+
+    const audioLessonSchema = {
+      type: Type.OBJECT,
+      properties: {
+        sessionTitle: { type: Type.STRING },
+        spokenScript: { type: Type.STRING },
+        writtenBreakdown: { type: Type.STRING },
+        memorySummary: { type: Type.STRING },
+        topicKeywords: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+        },
+        followUpPrompts: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+        },
+      },
+      required: [
+        'sessionTitle',
+        'spokenScript',
+        'writtenBreakdown',
+        'memorySummary',
+        'topicKeywords',
+        'followUpPrompts',
+      ],
+    };
+
+    const prompt = `You are StudyTrack AI's engaging Voice Story Coach.
+
+ACTIVE DELIVERY PERSONA: ${chosenPersona.label}
+${chosenPersona.rules}
+
+LEARNER STYLE ACCOMMODATION:
+${chosenLearnerGuide}
+
+STRICT RULES FOR "spokenScript":
+- Write specifically to be SPOKEN ALOUD by text-to-speech!
+- NO markdown asterisks (**), NO hashtags (##), NO backticks (\`), NO raw LaTeX slashes (say "x squared" or "the probability of A given B", never "\\frac{...}").
+- Keep it punchy, warm, crystal clear, and engaging (roughly 140–240 words so audio generates quickly and keeps attention high).
+- If the student asks to "begin where we left off", "continue", or references a past topic, explicitly acknowledge the exact last concept from MEMORY CONTEXT below and seamlessly teach the very next logical concept!
+
+STRICT RULES FOR "writtenBreakdown":
+- Clean, scannable study notes in Markdown (with short runnable code block or key formula if helpful) matching the spoken explanation, plus 1 tiny quick check question.
+
+STRICT RULES FOR "memorySummary":
+- 1–2 concise sentences capturing what concepts we just mastered and what logical next concept comes next so future sessions can pick up right where we left off.
+
+COURSE MATERIALS CONTEXT:
+${materialsSnippet || 'General Computer Science, Statistics, AI & Full-Stack Web Development'}
+
+SAVED CONVERSATION MEMORY (MOST RECENT FIRST):
+${memoryContext || 'None yet — this is a fresh session.'}
+
+CURRENT SESSION CONVERSATION SO FAR:
+${currentHistoryBlock || 'No turns in current session yet.'}
+
+CURRENT TOPIC FOCUS: ${topic || 'Resume from previous session'}
+COURSE: ${courseCode}
+RESUME REQUESTED: ${resumeMode ? 'YES — Explicitly reconnect to saved session memory and advance to the next step!' : 'NO'}
+STUDENT INPUT / QUESTION: ${question || (resumeMode ? 'Let us begin right where we left off last time!' : `Explain ${topic} in a simple, unforgettable way.`)}`;
+
+    const response = await generateContentResilient({
+      model: MODEL_NAME,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: audioLessonSchema,
+        temperature: 0.65,
+      },
+    });
+
+    const rawText = (response.text ?? '{}')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '');
+    const parsed = JSON.parse(rawText || '{}') as {
+      sessionTitle: string;
+      spokenScript: string;
+      writtenBreakdown: string;
+      memorySummary: string;
+      topicKeywords?: string[];
+      followUpPrompts?: string[];
+    };
+
+    const recommendedLinks = matchVerifiedLinksForTopic(
+      topic || parsed.sessionTitle,
+      question,
+      Array.isArray(parsed.topicKeywords) ? parsed.topicKeywords : [],
+    );
+
+    res.json({
+      sessionTitle: String(parsed.sessionTitle || topic || 'Audio Lesson').slice(0, 180),
+      spokenScript: String(parsed.spokenScript || '').trim(),
+      writtenBreakdown: String(parsed.writtenBreakdown || '').trim(),
+      memorySummary: String(parsed.memorySummary || '').trim(),
+      followUpPrompts: Array.isArray(parsed.followUpPrompts)
+        ? parsed.followUpPrompts.slice(0, 3).map(String)
+        : [],
+      recommendedLinks,
+      ttsStyle: chosenPersona.ttsStyle,
     });
   } catch (err) {
     const gErr = extractGeminiError(err);
@@ -5950,6 +6549,8 @@ const VALID_TWIN_SHAPES = new Set([
   'prism_tower',
   'capsule_module',
   'hex_shield',
+  'organ_chamber',
+  'muscle_bundle',
 ]);
 
 function isPrivateOrDisallowedIp(ip: string): boolean {
@@ -6303,6 +6904,8 @@ const twin3dSchema = {
               'prism_tower',
               'capsule_module',
               'hex_shield',
+              'organ_chamber',
+              'muscle_bundle',
             ],
           },
           colorHex: { type: Type.STRING, description: 'Rich vivid hex color like #0ea5e9, #8b5cf6, #10b981, #f59e0b' },
@@ -6389,6 +6992,45 @@ app.post('/api/visualize/build', upload.single('file'), async (req: Request, res
       properties: {
         title: { type: Type.STRING },
         sourceSummary: { type: Type.STRING },
+        domainKind: {
+          type: Type.STRING,
+          enum: ['general', 'code', 'anatomy'],
+          description:
+            'Use anatomy for nursing/medical/human body/organ/muscle/physiology; use code for programming/HTML/CSS/JS/Python/SQL/React/software; use general otherwise.',
+        },
+        codeWalkthrough: {
+          type: Type.OBJECT,
+          description:
+            'REQUIRED when source is code/web/programming (HTML, CSS, JS, React, Python, SQL, C++, etc.). Provide an interactive W3Schools/CodePen-style live preview + line-by-line plain-English comments explaining EVERY key line.',
+          properties: {
+            language: {
+              type: Type.STRING,
+              enum: ['html', 'css', 'javascript', 'python', 'sql', 'other'],
+            },
+            title: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            runnableHtml: {
+              type: Type.STRING,
+              description:
+                'Complete self-contained HTML+CSS+JS interactive live preview document (CodePen/W3Schools style) that visually demonstrates what the code does with interactive DOM elements or console output.',
+            },
+            lines: {
+              type: Type.ARRAY,
+              description: 'Line-by-line breakdown of the code (10 to 40 key lines) with clear beginner-friendly comments for each line.',
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  lineNumber: { type: Type.INTEGER },
+                  code: { type: Type.STRING },
+                  comment: { type: Type.STRING, description: 'Clear plain-English explanation of what THIS exact line does.' },
+                  conceptTag: { type: Type.STRING },
+                },
+                required: ['lineNumber', 'code', 'comment'],
+              },
+            },
+          },
+          required: ['language', 'title', 'summary', 'lines'],
+        },
         twin3d: twin3dSchema,
         poster: {
           type: Type.OBJECT,
@@ -6500,21 +7142,24 @@ app.post('/api/visualize/build', upload.single('file'), async (req: Request, res
           required: ['rootTitle', 'rootSummary', 'branches'],
         },
       },
-      required: ['title', 'sourceSummary', 'twin3d', 'poster', 'diagram', 'mindMap'],
+      required: ['title', 'sourceSummary', 'domainKind', 'twin3d', 'poster', 'diagram', 'mindMap'],
     };
 
     const systemInstruction =
-      `You are a Visual Learning Architect & 3D Digital Twin Designer helping a visual-learner AI/CS student deeply understand any PDF, note, webpage, or concept.
-Design FOUR synchronized visual study outputs from the source material:
-1. twin3d: A Grid 360-style Explodable 3D Digital Twin made of 6 to 8 distinct interlocking parts (using varied shapes like core_cube, layered_slab, cylinder_node, sphere_hub, torus_ring, prism_tower, capsule_module, hex_shield).
+      `You are a Visual Learning Architect, 3D Digital Twin Designer, Medical Anatomy Visualizer, and Interactive Code Mentor.
+Digitize & analyze ANY uploaded study material (code, PDF, nursing/anatomy notes, slides, web links, audio/video) into a rich, multi-modal learning pack:
+1. domainKind: Classify as 'anatomy' (nursing, human body, organs, muscles, vessels, clinical physiology), 'code' (HTML, CSS, JavaScript, Python, SQL, React, software engineering), or 'general'.
+2. twin3d: An Explodable Holographic 3D Digital Twin made of 6 to 9 distinct interlocking parts:
    - Assembled positions must form a cohesive, compact multi-layer 3D assembly centered around (0, 2.0, 0).
-   - Every part MUST have a distinct outward/vertical explodedOffset vector (magnitude 1.5–3.0) so that sliding Explode to 100% reveals every internal layer cleanly like a CAD exploded assembly!
-   - Every part needs crystal-clear plain-English explanations, memorable real-world analogies, key facts, and formulas/code when relevant.
-2. poster: A high-impact NotebookLM-style Visual Study Poster (big idea, 3-4 core pillars, memory hooks, worked example, action takeaways).
-3. diagram: A clean 4-stage visual flow diagram (stages 0 to 3) with 6-8 nodes and labeled directional arrows suitable for PNG/SVG image export.
-4. mindMap: A structured branching Mind Map.${LATEX_GUIDANCE}`;
+   - Every part MUST have a distinct outward/vertical explodedOffset vector (magnitude 1.5–3.2) so sliding Explode to 100% cleanly separates muscles, organs, vessels, or system layers!
+   - ANATOMY MODE: When domainKind is 'anatomy', use 'organ_chamber' for heart chambers/organs/lungs/brain lobes, 'muscle_bundle' for striated muscle groups, 'cylinder_node' for arteries/veins/trachea/bones, and 'torus_ring' for valves/sphincters/joints. Use clear anatomical layers (e.g., 'Muscle Layer', 'Organ Chambers', 'Valves & Conductive', 'Vascular Supply') and nursing clinical pearls + memorable everyday analogies.
+3. codeWalkthrough: Whenever source contains programming code or software concepts (domainKind === 'code'), generate:
+   - runnableHtml: A complete, safe, self-contained HTML+CSS+JS CodePen/W3Schools live preview document showing visually what the code does (interactive sliders/buttons/cards/DOM readout).
+   - lines: Complete line-by-line annotation breaking down the code line by line with 'lineNumber', 'code', 'comment' (what THAT exact line does in plain English), and 'conceptTag'. If the user uploaded/pasted source code, preserve and annotate their actual lines!
+4. poster: A high-contrast Visual Study Poster (big idea, 3-4 core pillars, memory hooks, worked example, action takeaways).
+5. diagram & mindMap: Clean 4-stage visual flow diagram (stages 0..3) and branching mind map.${LATEX_GUIDANCE}`;
 
-    const promptText = `Course / Context: ${courseCode}\nTitle Hint: ${sourceLabel}\n\nTransform this study source into a complete Visual Learning Pack with an Explodable 3D Digital Twin, Visual Study Poster, Exportable Flow Diagram, and Mind Map.`;
+    const promptText = `Course / Context: ${courseCode}\nTitle Hint: ${sourceLabel}\n\nDigitize, analyze, and transform this study material into a complete Interactive 3D Digital Twin + Study Pack (including CodePen live preview & line-by-line comments if programming/web code, or explodable organ/muscle anatomical layers if nursing/medical).`;
 
     let responseText = '';
 
@@ -6524,11 +7169,12 @@ Design FOUR synchronized visual study outputs from the source material:
       const mimeType = guessMimeType(file.path, file.originalname, file.mimetype);
       const isPdf = ext === '.pdf' || mimeType === 'application/pdf';
       const isImage = mimeType.startsWith('image/');
+      const isAudioOrVideo = mimeType.startsWith('audio/') || mimeType.startsWith('video/');
 
-      if (isPdf || isImage) {
-        if (file.size <= 14 * 1024 * 1024) {
+      if (isPdf || isImage || isAudioOrVideo) {
+        if (file.size <= 4 * 1024 * 1024) {
           const base64Data = fs.readFileSync(file.path).toString('base64');
-          const response = await ai.models.generateContent({
+          const response = await generateContentResilient({
             model: MODEL_NAME,
             contents: {
               parts: [
@@ -6544,18 +7190,27 @@ Design FOUR synchronized visual study outputs from the source material:
           });
           responseText = response.text ?? '';
         } else {
-          const uploaded = await ai.files.upload({
+          let uploaded = await ai.files.upload({
             file: file.path,
             config: { mimeType, displayName: file.originalname },
           });
           remoteFileName = uploaded.name;
+          let waitCount = 0;
+          while (uploaded.state === 'PROCESSING' && uploaded.name && waitCount < 20) {
+            await new Promise((r) => setTimeout(r, 1000));
+            uploaded = await ai.files.get({ name: uploaded.name });
+            waitCount++;
+          }
+          if (uploaded.state === 'FAILED') {
+            throw new Error('Could not read this file. Please verify it is not password-protected or corrupted.');
+          }
           const filePart = createPartFromUri(uploaded.uri ?? '', mimeType);
-          const response = await ai.models.generateContent({
+          const response = await generateContentResilient({
             model: MODEL_NAME,
             contents: {
               parts: [
                 filePart,
-                { text: `${promptText}\nFilename: ${file.originalname}` },
+                { text: `${promptText}\nFilename: ${file.originalname}${sourceText ? `\nExtra user notes: ${sourceText.slice(0, 6000)}` : ''}` },
               ],
             },
             config: {
@@ -6567,14 +7222,11 @@ Design FOUR synchronized visual study outputs from the source material:
           responseText = response.text ?? '';
         }
       } else {
-        let rawContent = fs.readFileSync(file.path, 'utf8');
-        if (ext === '.ipynb') {
-          rawContent = extractIpynbText(rawContent);
-        }
+        const rawContent = await extractReadableTextFromUpload(file.path, ext);
         const combined = `${rawContent.slice(0, 65000)}${sourceText ? `\n\nAdditional Notes:\n${sourceText.slice(0, 6000)}` : ''}`;
-        const response = await ai.models.generateContent({
+        const response = await generateContentResilient({
           model: MODEL_NAME,
-          contents: `${promptText}\nFilename: ${file.originalname}\n\nDocument Content:\n${combined}`,
+          contents: `${promptText}\nFilename: ${file.originalname}\nFile Extension: ${ext || 'text'}\n\nDocument Content:\n${combined}`,
           config: {
             systemInstruction,
             responseMimeType: 'application/json',
@@ -6584,7 +7236,7 @@ Design FOUR synchronized visual study outputs from the source material:
         responseText = response.text ?? '';
       }
     } else {
-      const response = await ai.models.generateContent({
+      const response = await generateContentResilient({
         model: MODEL_NAME,
         contents: `${promptText}\n\nSource Material:\n${sourceText.slice(0, 65000)}`,
         config: {
@@ -6599,6 +7251,48 @@ Design FOUR synchronized visual study outputs from the source material:
     const parsed = JSON.parse(responseText || '{}') as Record<string, unknown>;
     const finalTitle = String(parsed.title || sourceLabel || 'Visual Study Pack').trim();
     const twin3d = sanitizeTwinBlueprint(parsed.twin3d, finalTitle);
+    const domainKind =
+      parsed.domainKind === 'code' || parsed.domainKind === 'anatomy'
+        ? parsed.domainKind
+        : 'general';
+
+    const rawCodeWalk =
+      parsed.codeWalkthrough && typeof parsed.codeWalkthrough === 'object'
+        ? (parsed.codeWalkthrough as Record<string, unknown>)
+        : null;
+    const sanitizedLines = rawCodeWalk && Array.isArray(rawCodeWalk.lines)
+      ? rawCodeWalk.lines
+          .slice(0, 80)
+          .map((item, idx) => {
+            const line = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+            return {
+              lineNumber: Math.max(1, Math.round(Number(line.lineNumber ?? idx + 1) || idx + 1)),
+              code: String(line.code ?? '').slice(0, 300),
+              comment: String(line.comment || 'Executes this instruction step.').trim(),
+              conceptTag: line.conceptTag ? String(line.conceptTag).trim().slice(0, 40) : undefined,
+            };
+          })
+          .filter((l) => l.code.length > 0 || l.comment.length > 0)
+      : [];
+
+    const codeWalkthrough =
+      rawCodeWalk && sanitizedLines.length > 0
+        ? {
+            language: (
+              ['html', 'css', 'javascript', 'python', 'sql', 'other'].includes(
+                String(rawCodeWalk.language || '').toLowerCase(),
+              )
+                ? String(rawCodeWalk.language).toLowerCase()
+                : 'other'
+            ) as 'html' | 'css' | 'javascript' | 'python' | 'sql' | 'other',
+            title: String(rawCodeWalk.title || `${finalTitle} — Line-by-Line Lab`).trim(),
+            summary: String(rawCodeWalk.summary || twin3d.systemOverview).trim(),
+            runnableHtml: rawCodeWalk.runnableHtml
+              ? String(rawCodeWalk.runnableHtml).slice(0, 30000)
+              : undefined,
+            lines: sanitizedLines,
+          }
+        : null;
 
     const rawDiagram = (parsed.diagram && typeof parsed.diagram === 'object'
       ? parsed.diagram
@@ -6631,6 +7325,8 @@ Design FOUR synchronized visual study outputs from the source material:
       courseCode,
       sourceLabel,
       sourceSummary: String(parsed.sourceSummary || twin3d.systemOverview).trim(),
+      domainKind,
+      codeWalkthrough,
       twin3d,
       poster: parsed.poster || {
         headline: finalTitle,
@@ -6714,7 +7410,7 @@ app.post('/api/visualize/iterate-3d', async (req: Request, res: Response) => {
       required: ['changeSummary', 'twin3d'],
     };
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentResilient({
       model: MODEL_NAME,
       contents: `Current 3D Digital Twin JSON:\n${JSON.stringify(currentTwin).slice(0, 28000)}\n\nCurrently Selected Part ID: ${selectedPartId || 'None'}\nSource Context: ${sourceContext.slice(0, 6000)}\n\nStudent's Iteration Request: "${instruction.slice(0, 1200)}"\n\nUpdate the 3D Digital Twin to fulfill the student's request precisely. Keep 5-11 well-proportioned parts, maintain clear assembled coordinates and wide non-overlapping explodedOffset vectors, update connections, and enrich plain-English explanations & analogies.`,
       config: {
@@ -7077,23 +7773,2537 @@ app.post('/api/study-sets/guide-format', async (req: Request, res: Response) => 
   }
 });
 
+// ============================================================
+// OFFLINE HEALTH PROBE & MULTI-AI / EXTERNAL APP INTEGRATIONS
+// ============================================================
+
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    serverTime: new Date().toISOString(),
+  });
+});
+
+app.get('/api/integrations/providers', (_req: Request, res: Response) => {
+  const appUrl = (process.env.APP_URL || '').replace(/\/+$/, '');
+  res.json({
+    gemini: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+    openai: Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim().length > 8),
+    anthropic: Boolean(process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_API_KEY.trim().length > 8),
+    notion: Boolean(
+      process.env.NOTION_TOKEN?.trim() && process.env.NOTION_PARENT_PAGE_ID?.trim(),
+    ),
+    jira: Boolean(
+      process.env.JIRA_BASE_URL?.trim() &&
+        process.env.JIRA_EMAIL?.trim() &&
+        process.env.JIRA_API_TOKEN?.trim() &&
+        process.env.JIRA_PROJECT_KEY?.trim(),
+    ),
+    appUrl,
+    openapiPath: '/api/integrations/openapi.json',
+  });
+});
+
+app.post('/api/integrations/ask', async (req: Request, res: Response) => {
+  try {
+    const provider = String(req.body.provider || 'gemini').toLowerCase().trim();
+    const prompt = String(req.body.prompt || '').trim();
+    const context = String(req.body.context || '').trim().slice(0, 12000);
+
+    if (!prompt) {
+      res.status(400).json({ error: 'Please enter a study question or prompt.' });
+      return;
+    }
+
+    const fullUserPrompt = context
+      ? `Study Context:\n${context}\n\nStudent Request:\n${prompt}`
+      : prompt;
+
+    if (provider === 'gemini') {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(503).json({
+          error: 'Gemini is not configured in server secrets yet. Check Settings -> Secrets.',
+        });
+        return;
+      }
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: fullUserPrompt,
+        config: {
+          systemInstruction:
+            'You are StudyTrack AI Tutor. Give a clear, structured, visual-learner-friendly explanation with bullet points, analogies, and concise action steps.',
+        },
+      });
+      res.json({
+        provider: 'gemini',
+        model: MODEL_NAME,
+        reply: (response.text || '').trim(),
+      });
+      return;
+    }
+
+    if (provider === 'openai') {
+      const apiKey = process.env.OPENAI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            'OpenAI (ChatGPT API) is not configured in server Secrets yet. Add OPENAI_API_KEY in Settings -> Secrets for direct in-app routing, or use the 1-Click ChatGPT Plus Subscription Bridge above with zero extra API billing.',
+        });
+        return;
+      }
+      const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are a helpful study tutor connected to StudyTrack AI. Explain clearly for a visual learner with concise headings and examples.',
+            },
+            { role: 'user', content: fullUserPrompt },
+          ],
+        }),
+      });
+      const data = (await resp.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        error?: { message?: string };
+      };
+      if (!resp.ok) {
+        res.status(resp.status).json({
+          error: data.error?.message || 'OpenAI API request failed. Verify OPENAI_API_KEY in Secrets.',
+        });
+        return;
+      }
+      res.json({
+        provider: 'openai',
+        model: 'gpt-4o-mini',
+        reply: String(data.choices?.[0]?.message?.content || '').trim(),
+      });
+      return;
+    }
+
+    if (provider === 'anthropic') {
+      const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            'Anthropic (Claude API) is not configured in server Secrets yet. Add ANTHROPIC_API_KEY in Settings -> Secrets for direct in-app routing, or use the 1-Click Claude Pro Subscription Bridge above with zero extra API billing.',
+        });
+        return;
+      }
+      const resp = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 1400,
+          system:
+            'You are a helpful study tutor connected to StudyTrack AI. Explain clearly for a visual learner with concise headings and examples.',
+          messages: [{ role: 'user', content: fullUserPrompt }],
+        }),
+      });
+      const data = (await resp.json()) as {
+        content?: Array<{ type?: string; text?: string }>;
+        error?: { message?: string };
+      };
+      if (!resp.ok) {
+        res.status(resp.status).json({
+          error:
+            data.error?.message || 'Anthropic API request failed. Verify ANTHROPIC_API_KEY in Secrets.',
+        });
+        return;
+      }
+      const textParts = (data.content || [])
+        .filter((c) => c.type === 'text' && c.text)
+        .map((c) => c.text)
+        .join('\n');
+      res.json({
+        provider: 'anthropic',
+        model: 'claude-sonnet-4-20250514',
+        reply: textParts.trim(),
+      });
+      return;
+    }
+
+    res.status(400).json({ error: 'Unsupported provider. Choose gemini, openai, or anthropic.' });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Multi-AI request failed.',
+    });
+  }
+});
+
+const ALLOWED_WEBHOOK_HOSTS = new Set([
+  'hooks.zapier.com',
+  'hook.us1.make.com',
+  'hook.us2.make.com',
+  'hook.eu1.make.com',
+  'hook.eu2.make.com',
+  'hooks.slack.com',
+  'discord.com',
+  'discordapp.com',
+  'maker.ifttt.com',
+  'hooks.airtable.com',
+]);
+
+function isPrivateOrLoopbackIp(ip: string): boolean {
+  if (ip === '::1' || ip === '0:0:0:0:0:0:0:1') return true;
+  if (ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80:')) return true;
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return false;
+  if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return true;
+  if (parts[0] === 169 && parts[1] === 254) return true;
+  if (parts[0] === 192 && parts[1] === 168) return true;
+  if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+  return false;
+}
+
+app.post('/api/integrations/webhook', async (req: Request, res: Response) => {
+  try {
+    const rawUrl = String(req.body.webhookUrl || '').trim();
+    const title = String(req.body.title || 'StudyTrack AI Update').trim().slice(0, 140);
+    const summary = String(req.body.summary || '').trim().slice(0, 3500);
+
+    if (!rawUrl || !summary) {
+      res.status(400).json({ error: 'Webhook URL and study summary are required.' });
+      return;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'Please enter a valid HTTPS webhook URL.' });
+      return;
+    }
+
+    const hostname = parsedUrl.hostname.toLowerCase();
+    if (parsedUrl.protocol !== 'https:' || net.isIP(hostname) !== 0) {
+      res.status(400).json({ error: 'Only HTTPS webhook URLs on supported automation hosts are allowed.' });
+      return;
+    }
+
+    if (!ALLOWED_WEBHOOK_HOSTS.has(hostname)) {
+      res.status(400).json({
+        error:
+          'Supported webhook hosts: Zapier (hooks.zapier.com), Make (hook.*.make.com), Slack (hooks.slack.com), Discord (discord.com/api/webhooks/...), and IFTTT (maker.ifttt.com).',
+      });
+      return;
+    }
+
+    if (
+      (hostname === 'discord.com' || hostname === 'discordapp.com') &&
+      !parsedUrl.pathname.startsWith('/api/webhooks/')
+    ) {
+      res.status(400).json({ error: 'Discord webhooks must use the /api/webhooks/ path.' });
+      return;
+    }
+
+    const resolved = await dns.lookup(hostname, { all: true }).catch(() => []);
+    if (resolved.length === 0 || resolved.some((r) => isPrivateOrLoopbackIp(r.address))) {
+      res.status(400).json({ error: 'Webhook host could not be verified as a public endpoint.' });
+      return;
+    }
+
+    const isDiscord = hostname === 'discord.com' || hostname === 'discordapp.com';
+    const isSlack = hostname === 'hooks.slack.com';
+    const payload = isDiscord
+      ? { content: `**${title}**\n${summary.slice(0, 1850)}` }
+      : isSlack
+        ? { text: `*${title}*\n${summary.slice(0, 2800)}` }
+        : {
+            source: 'StudyTrack AI',
+            event: 'study_snapshot',
+            title,
+            summary,
+            sentAt: new Date().toISOString(),
+          };
+
+    const upstream = await fetch(parsedUrl.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(6000),
+      body: JSON.stringify(payload),
+    });
+
+    if (!upstream.ok) {
+      res.status(502).json({
+        error: `Webhook endpoint returned HTTP ${upstream.status}. Double-check your webhook URL.`,
+      });
+      return;
+    }
+
+    res.json({ ok: true, deliveredTo: hostname, sentAt: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to deliver webhook.',
+    });
+  }
+});
+
+app.post('/api/integrations/notion/sync', async (req: Request, res: Response) => {
+  try {
+    const notionToken = process.env.NOTION_TOKEN?.trim();
+    const parentPageId = process.env.NOTION_PARENT_PAGE_ID?.trim();
+    if (!notionToken || !parentPageId) {
+      res.status(503).json({
+        error:
+          'Notion live sync is not configured in server Secrets yet. Add NOTION_TOKEN and NOTION_PARENT_PAGE_ID in Settings -> Secrets, or use the offline Notion Markdown (.md) export.',
+      });
+      return;
+    }
+
+    const title = String(req.body.title || 'StudyTrack AI Notes').trim().slice(0, 180);
+    const content = String(req.body.content || '').trim().slice(0, 15000);
+    if (!content) {
+      res.status(400).json({ error: 'Study content is required to push a Notion page.' });
+      return;
+    }
+
+    const cleanParentId = parentPageId.replace(/[^a-fA-F0-9-]/g, '');
+    if (cleanParentId.length < 32) {
+      res.status(400).json({ error: 'Invalid NOTION_PARENT_PAGE_ID configured in Secrets.' });
+      return;
+    }
+
+    // Split into <= 1800-char chunks to satisfy Notion block size limits
+    const chunks: string[] = [];
+    for (let i = 0; i < content.length; i += 1800) {
+      chunks.push(content.slice(i, i + 1800));
+    }
+
+    const upstream = await fetch('https://api.notion.com/v1/pages', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${notionToken}`,
+        'Notion-Version': '2022-06-28',
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({
+        parent: { page_id: cleanParentId },
+        properties: {
+          title: {
+            title: [{ text: { content: title } }],
+          },
+        },
+        children: chunks.slice(0, 20).map((chunk) => ({
+          object: 'block',
+          type: 'paragraph',
+          paragraph: {
+            rich_text: [{ type: 'text', text: { content: chunk } }],
+          },
+        })),
+      }),
+    });
+
+    const data = (await upstream.json()) as { id?: string; url?: string; message?: string };
+    if (!upstream.ok) {
+      res.status(upstream.status).json({
+        error: data.message || 'Notion API request failed. Check NOTION_TOKEN and page sharing access.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, pageId: data.id || '', url: data.url || '' });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to sync page to Notion.',
+    });
+  }
+});
+
+app.post('/api/integrations/jira/create-issue', async (req: Request, res: Response) => {
+  try {
+    const jiraBase = process.env.JIRA_BASE_URL?.trim();
+    const jiraEmail = process.env.JIRA_EMAIL?.trim();
+    const jiraToken = process.env.JIRA_API_TOKEN?.trim();
+    const projectKey = process.env.JIRA_PROJECT_KEY?.trim();
+
+    if (!jiraBase || !jiraEmail || !jiraToken || !projectKey) {
+      res.status(503).json({
+        error:
+          'Jira Cloud sync is not configured in server Secrets yet. Add JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, and JIRA_PROJECT_KEY in Settings -> Secrets, or download the offline Jira CSV import.',
+      });
+      return;
+    }
+
+    let parsedBase: URL;
+    try {
+      parsedBase = new URL(jiraBase);
+    } catch {
+      res.status(400).json({ error: 'JIRA_BASE_URL in Secrets must be a valid https://*.atlassian.net URL.' });
+      return;
+    }
+
+    const host = parsedBase.hostname.toLowerCase();
+    if (
+      parsedBase.protocol !== 'https:' ||
+      net.isIP(host) !== 0 ||
+      !host.endsWith('.atlassian.net')
+    ) {
+      res.status(400).json({
+        error: 'JIRA_BASE_URL must use HTTPS on an official *.atlassian.net Jira Cloud domain.',
+      });
+      return;
+    }
+
+    const resolved = await dns.lookup(host, { all: true }).catch(() => []);
+    if (resolved.length === 0 || resolved.some((r) => isPrivateOrLoopbackIp(r.address))) {
+      res.status(400).json({ error: 'Jira host could not be verified as a public endpoint.' });
+      return;
+    }
+
+    const summary = String(req.body.summary || '').trim().slice(0, 220);
+    const description = String(req.body.description || 'Created from StudyTrack AI').trim().slice(0, 3500);
+    const rawType = String(req.body.issueType || 'Task').trim();
+    const issueType = ['Task', 'Story', 'Bug'].includes(rawType) ? rawType : 'Task';
+    const rawDue = String(req.body.dueDate || '').trim();
+    const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? rawDue : undefined;
+
+    if (!summary) {
+      res.status(400).json({ error: 'Issue summary is required.' });
+      return;
+    }
+
+    const authHeader = Buffer.from(`${jiraEmail}:${jiraToken}`).toString('base64');
+    const fields: Record<string, unknown> = {
+      project: { key: projectKey },
+      summary,
+      issuetype: { name: issueType },
+      description: {
+        type: 'doc',
+        version: 1,
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: description }],
+          },
+        ],
+      },
+    };
+    if (dueDate) fields.duedate = dueDate;
+
+    const upstream = await fetch(`${parsedBase.origin}/rest/api/3/issue`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${authHeader}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({ fields }),
+    });
+
+    const data = (await upstream.json()) as {
+      key?: string;
+      id?: string;
+      errorMessages?: string[];
+    };
+    if (!upstream.ok) {
+      res.status(upstream.status).json({
+        error:
+          (data.errorMessages && data.errorMessages[0]) ||
+          'Jira API rejected the issue creation. Verify JIRA_PROJECT_KEY and credentials in Secrets.',
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      key: data.key || data.id || '',
+      url: data.key ? `${parsedBase.origin}/browse/${data.key}` : parsedBase.origin,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to create Jira issue.',
+    });
+  }
+});
+
+app.get('/api/integrations/openapi.json', (req: Request, res: Response) => {
+  const baseUrl =
+    (process.env.APP_URL || '').replace(/\/+$/, '') ||
+    `${req.protocol}://${req.get('host')}`;
+  res.json({
+    openapi: '3.1.0',
+    info: {
+      title: 'StudyTrack AI Integration API',
+      version: '1.0.0',
+      description:
+        'Connect StudyTrack AI with Custom GPT Actions, Zapier, Make, n8n, or Claude MCP bridge workflows.',
+    },
+    servers: [{ url: baseUrl }],
+    paths: {
+      '/api/health': {
+        get: {
+          operationId: 'checkHealth',
+          summary: 'Verify StudyTrack AI service reachability',
+          responses: { '200': { description: 'Service is online' } },
+        },
+      },
+      '/api/integrations/providers': {
+        get: {
+          operationId: 'listAiProviders',
+          summary: 'Check which server-side AI providers are enabled',
+          responses: { '200': { description: 'Provider status flags' } },
+        },
+      },
+      '/api/integrations/ask': {
+        post: {
+          operationId: 'askStudyAi',
+          summary: 'Ask a study question through Gemini, OpenAI, or Claude server routes',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    provider: { type: 'string', enum: ['gemini', 'openai', 'anthropic'] },
+                    prompt: { type: 'string' },
+                    context: { type: 'string' },
+                  },
+                  required: ['prompt'],
+                },
+              },
+            },
+          },
+          responses: { '200': { description: 'Structured AI study response' } },
+        },
+      },
+    },
+  });
+});
+
+// Direct microphone / audio file transcription using gemini-3.5-transcribe
+app.post('/api/audio/transcribe', upload.single('audio'), async (req: Request, res: Response) => {
+  const file = req.file;
+  let remoteFileName: string | undefined;
+
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+    if (!file || file.size === 0) {
+      res.status(400).json({ error: 'No audio recording was received. Please record or upload audio and try again.' });
+      return;
+    }
+
+    const rawMime = String(file.mimetype || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const mimeType =
+      rawMime.startsWith('audio/')
+        ? rawMime
+        : rawMime === 'video/webm'
+          ? 'audio/webm'
+          : guessMimeType(file.path, file.originalname, 'audio/webm');
+
+    const promptText =
+      String(req.body.prompt || '').trim() ||
+      'Transcribe this audio accurately into clean, punctuated text. Preserve technical, coding, math, and course terms.';
+
+    let transcript = '';
+    if (file.size <= 10 * 1024 * 1024) {
+      const audioBase64 = fs.readFileSync(file.path).toString('base64');
+      const transcribeResp = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            { inlineData: { mimeType, data: audioBase64 } },
+            { text: promptText },
+          ],
+        },
+      });
+      transcript = String(transcribeResp.text || '').trim();
+    } else {
+      let uploadedAudio = await ai.files.upload({
+        file: file.path,
+        config: { mimeType, displayName: file.originalname || 'mic_recording.webm' },
+      });
+      remoteFileName = uploadedAudio.name;
+      let waitCount = 0;
+      while (uploadedAudio.state === 'PROCESSING' && waitCount < 45) {
+        await new Promise((r) => setTimeout(r, 1500));
+        if (uploadedAudio.name) {
+          uploadedAudio = await ai.files.get({ name: uploadedAudio.name });
+        }
+        waitCount++;
+      }
+      if (uploadedAudio.state === 'FAILED' || !uploadedAudio.uri) {
+        throw new Error('Could not process the uploaded audio file.');
+      }
+      const transcribeResp = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            createPartFromUri(uploadedAudio.uri, uploadedAudio.mimeType || mimeType),
+            { text: promptText },
+          ],
+        },
+      });
+      transcript = String(transcribeResp.text || '').trim();
+    }
+
+    if (!transcript) {
+      res.status(400).json({ error: 'No clear speech was detected. Please speak closer to your mic and try again.' });
+      return;
+    }
+
+    res.json({
+      transcript,
+      model: 'gemini-3.5-transcribe',
+      mimeType,
+      bytes: file.size,
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  } finally {
+    if (file?.path && fs.existsSync(file.path)) {
+      fs.unlinkSync(file.path);
+    }
+    if (remoteFileName) {
+      ai.files.delete({ name: remoteFileName }).catch(() => {});
+    }
+  }
+});
+
+// Adaptive Mastery Study Roadmap Generator (Syllabus upload or Topic -> Verified Sources + Eastern Pedagogy + Spaced Repetition + Assistive Mode)
+const VERIFIED_ROADMAP_ALLOWLIST = [
+  { domain: 'w3schools.com', title: 'W3Schools Interactive Web, Python & SQL Tutorials', url: 'https://www.w3schools.com/', category: 'Web Basics (HTML/CSS/JS)' },
+  { domain: 'developer.mozilla.org', title: 'MDN Web Docs Complete Curriculum', url: 'https://developer.mozilla.org/en-US/docs/Learn_web_development', category: 'Web Basics (HTML/CSS/JS)' },
+  { domain: 'react.dev', title: 'React Official Documentation', url: 'https://react.dev/learn', category: 'React, Vite & Angular' },
+  { domain: 'vite.dev', title: 'Vite Official Guide', url: 'https://vite.dev/guide/', category: 'React, Vite & Angular' },
+  { domain: 'angular.dev', title: 'Angular Official Tutorials', url: 'https://angular.dev/tutorials', category: 'React, Vite & Angular' },
+  { domain: 'nodejs.org', title: 'Node.js Official Learn Guide', url: 'https://nodejs.org/en/learn/getting-started/introduction-to-nodejs', category: 'Node, Backend & SQL' },
+  { domain: 'postgresql.org', title: 'PostgreSQL Official Documentation & Tutorial', url: 'https://www.postgresql.org/docs/current/tutorial.html', category: 'Node, Backend & SQL' },
+  { domain: 'docs.python.org', title: 'Python Official Tutorial', url: 'https://docs.python.org/3/tutorial/', category: 'Python, AI & Statistics' },
+  { domain: 'khanacademy.org', title: 'Khan Academy Statistics, Calculus & Computing', url: 'https://www.khanacademy.org/math/statistics-probability', category: 'Python, AI & Statistics' },
+  { domain: 'scikit-learn.org', title: 'Scikit-Learn Machine Learning User Guide', url: 'https://scikit-learn.org/stable/user_guide.html', category: 'Python, AI & Statistics' },
+  { domain: 'pytorch.org', title: 'PyTorch Official Deep Learning Tutorials', url: 'https://pytorch.org/tutorials/', category: 'Python, AI & Statistics' },
+  { domain: 'huggingface.co', title: 'Hugging Face NLP & LLM Course', url: 'https://huggingface.co/learn/nlp-course/chapter1/1', category: 'Python, AI & Statistics' },
+  { domain: 'kaggle.com', title: 'Kaggle Free Micro-Courses (Python, Pandas, ML)', url: 'https://www.kaggle.com/learn', category: 'Python, AI & Statistics' },
+  { domain: 'ocw.mit.edu', title: 'MIT OpenCourseWare Free Lectures & Syllabi', url: 'https://ocw.mit.edu/', category: 'Python, AI & Statistics' },
+  { domain: 'w3.org', title: 'W3C Web Accessibility Initiative (WAI) Guides', url: 'https://www.w3.org/WAI/fundamentals/accessibility-intro/', category: 'Entry-Level Software Guides' },
+];
+
+const REPUTABLE_DOMAIN_KEYWORDS = [
+  'w3schools.com',
+  'developer.mozilla.org',
+  'khanacademy.org',
+  'ocw.mit.edu',
+  'stanford.edu',
+  'harvard.edu',
+  'python.org',
+  'react.dev',
+  'vite.dev',
+  'angular.dev',
+  'nodejs.org',
+  'postgresql.org',
+  'kaggle.com',
+  'scikit-learn.org',
+  'pytorch.org',
+  'tensorflow.org',
+  'huggingface.co',
+  'github.com',
+  'typescriptlang.org',
+  'fastapi.tiangolo.com',
+  'w3.org',
+  'freecodecamp.org',
+  'geeksforgeeks.org',
+  'statquest.org',
+  'css-tricks.com',
+  'javascript.info',
+  'numpy.org',
+  'pandas.pydata.org',
+  'coursera.org',
+  'edx.org',
+];
+
+function isTrustedAcademicOrDevUrl(rawUrl: string): { ok: boolean; domain: string } {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return { ok: false, domain: '' };
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const trusted =
+      host.endsWith('.edu') ||
+      host.endsWith('.gov') ||
+      host.endsWith('.org') ||
+      REPUTABLE_DOMAIN_KEYWORDS.some((d) => host === d || host.endsWith(`.${d}`));
+    return { ok: trusted, domain: host };
+  } catch {
+    return { ok: false, domain: '' };
+  }
+}
+
+app.post('/api/roadmap/generate', upload.single('file'), async (req: Request, res: Response) => {
+  const file = req.file;
+  let remoteFileName: string | undefined;
+
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const topicGoal = String(req.body.topicGoal || '').trim().slice(0, 400);
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+    const learnerStyleRaw = String(req.body.learnerStyle || 'visual').trim();
+    const learnerStyle =
+      learnerStyleRaw === 'auditory' ||
+      learnerStyleRaw === 'visual' ||
+      learnerStyleRaw === 'hands_on' ||
+      learnerStyleRaw === 'reading'
+        ? learnerStyleRaw
+        : 'visual';
+    const assistiveNeeds = String(req.body.assistiveNeeds || '').trim().slice(0, 600);
+    const minutesPerDay = Math.max(10, Math.min(240, Number(req.body.minutesPerDay) || 30));
+    const pastedSyllabus = String(req.body.syllabusText || '').trim().slice(0, 60000);
+    const knownCourses = parseCoursesField(req.body.courses);
+
+    if (!file && !topicGoal && !pastedSyllabus) {
+      res.status(400).json({
+        error: 'Please enter a topic goal or upload a syllabus file (PDF, TXT, MD, CSV, or JSON).',
+      });
+      return;
+    }
+
+    // Step 1: Extract syllabus text if a file was uploaded
+    let extractedSyllabus = pastedSyllabus;
+    let sourceLabel = topicGoal ? `Topic: ${topicGoal}` : 'Pasted Syllabus';
+
+    if (file) {
+      sourceLabel = `Syllabus: ${file.originalname}`;
+      const ext = path.extname(file.originalname).toLowerCase();
+      const mimeType = guessMimeType(file.path, file.originalname, file.mimetype);
+      const allowedExts = new Set(['.pdf', '.txt', '.md', '.csv', '.json']);
+      if (!allowedExts.has(ext) && mimeType !== 'application/pdf') {
+        res.status(400).json({
+          error: 'Unsupported syllabus file format. Please upload .pdf, .txt, .md, .csv, or .json.',
+        });
+        return;
+      }
+
+      if (ext === '.pdf' || mimeType === 'application/pdf') {
+        const extractPrompt =
+          'Extract the full course syllabus outline, module titles, weekly topics, learning objectives, and key formulas/tools from this PDF in clean plain text.';
+        if (file.size <= 14 * 1024 * 1024) {
+          const base64Data = fs.readFileSync(file.path).toString('base64');
+          const extractResp = await generateContentResilient({
+            model: FALLBACK_MODEL_NAME,
+            contents: {
+              parts: [
+                { inlineData: { mimeType: 'application/pdf', data: base64Data } },
+                { text: extractPrompt },
+              ],
+            },
+          });
+          extractedSyllabus = `${extractedSyllabus}\n${extractResp.text || ''}`.trim().slice(0, 60000);
+        } else {
+          const uploaded = await ai.files.upload({
+            file: file.path,
+            config: { mimeType: 'application/pdf', displayName: file.originalname },
+          });
+          remoteFileName = uploaded.name;
+          const filePart = createPartFromUri(uploaded.uri ?? '', 'application/pdf');
+          const extractResp = await generateContentResilient({
+            model: FALLBACK_MODEL_NAME,
+            contents: {
+              parts: [filePart, { text: extractPrompt }],
+            },
+          });
+          extractedSyllabus = `${extractedSyllabus}\n${extractResp.text || ''}`.trim().slice(0, 60000);
+        }
+      } else {
+        const rawText = fs.readFileSync(file.path, 'utf8');
+        extractedSyllabus = `${extractedSyllabus}\n${rawText}`.trim().slice(0, 60000);
+      }
+    }
+
+    // Step 2: Live Google Search Grounding to find verified authoritative documentation & learning URLs
+    const discoveryQuery = topicGoal || extractedSyllabus.slice(0, 260);
+    const searchCandidates: Array<{
+      title: string;
+      url: string;
+      domain: string;
+      category: string;
+      whyRecommended: string;
+    }> = [];
+    const seenUrls = new Set<string>();
+
+    try {
+      const searchResp = await generateContentResilient({
+        model: MODEL_NAME,
+        contents: `Find the most reputable official documentation, university open-courseware, W3Schools, MDN, Khan Academy, Python.org, or interactive learning resources to master: "${discoveryQuery}". Return concise summaries of what each source teaches.`,
+        config: {
+          tools: [{ googleSearch: {} }],
+        },
+      });
+      const chunks = searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+      for (const ch of chunks) {
+        const uri = ch?.web?.uri;
+        if (!uri || seenUrls.has(uri)) continue;
+        const check = isTrustedAcademicOrDevUrl(uri);
+        if (check.ok) {
+          seenUrls.add(uri);
+          searchCandidates.push({
+            title: String(ch.web?.title || check.domain).slice(0, 140),
+            url: uri.slice(0, 500),
+            domain: check.domain,
+            category: 'Python, AI & Statistics',
+            whyRecommended: `Verified search-grounded resource from ${check.domain}.`,
+          });
+        }
+      }
+    } catch {
+      // Fallback cleanly to curated verified allowlist below if search grounding hits transient failure
+    }
+
+    // Merge relevant curated reputable resources so every topic always has rock-solid verified URLs
+    const loweredQuery = `${topicGoal} ${extractedSyllabus.slice(0, 1200)}`.toLowerCase();
+    for (const item of VERIFIED_ROADMAP_ALLOWLIST) {
+      if (seenUrls.has(item.url)) continue;
+      const isMatch =
+        loweredQuery.includes('web') ||
+        loweredQuery.includes('html') ||
+        loweredQuery.includes('css') ||
+        loweredQuery.includes('javascript') ||
+        loweredQuery.includes('react') ||
+        loweredQuery.includes('python') ||
+        loweredQuery.includes('stat') ||
+        loweredQuery.includes('ai') ||
+        loweredQuery.includes('machine') ||
+        loweredQuery.includes('sql') ||
+        loweredQuery.includes('node');
+      if (
+        !isMatch ||
+        loweredQuery.includes(item.domain.split('.')[0]) ||
+        loweredQuery.includes(item.category.split(' ')[0].toLowerCase()) ||
+        searchCandidates.length < 4
+      ) {
+        seenUrls.add(item.url);
+        searchCandidates.push({
+          title: item.title,
+          url: item.url,
+          domain: item.domain,
+          category: item.category,
+          whyRecommended: `Official reputable learning documentation on ${item.domain}.`,
+        });
+      }
+      if (searchCandidates.length >= 10) break;
+    }
+
+    const roadmapSchema = {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        courseCode: { type: Type.STRING },
+        topicSummary: { type: Type.STRING },
+        detectedSyllabusUnits: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+        },
+        stages: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              stageNumber: { type: Type.INTEGER },
+              title: { type: Type.STRING },
+              focusOutcome: { type: Type.STRING },
+              japaneseChineseMethod: {
+                type: Type.STRING,
+                enum: [
+                  'kaizen',
+                  'kumon_scaffolding',
+                  'radical_chunking',
+                  'bansho_visual',
+                  'hansei_cuotiben',
+                  'spaced_repetition',
+                ],
+              },
+              methodTitle: { type: Type.STRING },
+              methodExplanation: { type: Type.STRING },
+              banshoVisualModel: { type: Type.STRING },
+              auditoryScript: { type: Type.STRING },
+              kaizenMicroStep: { type: Type.STRING },
+              kumonDrill: { type: Type.STRING },
+              radicalDecomposition: { type: Type.STRING },
+              activeRecallQuestions: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              errorReflectionPrompt: { type: Type.STRING },
+              spacedReviewDays: {
+                type: Type.ARRAY,
+                items: { type: Type.INTEGER },
+              },
+              estimatedMinutes: { type: Type.INTEGER },
+            },
+            required: [
+              'stageNumber',
+              'title',
+              'focusOutcome',
+              'japaneseChineseMethod',
+              'methodTitle',
+              'methodExplanation',
+              'banshoVisualModel',
+              'auditoryScript',
+              'kaizenMicroStep',
+              'kumonDrill',
+              'radicalDecomposition',
+              'activeRecallQuestions',
+              'errorReflectionPrompt',
+              'spacedReviewDays',
+              'estimatedMinutes',
+            ],
+          },
+        },
+        verifiedResources: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              url: { type: Type.STRING },
+              domain: { type: Type.STRING },
+              category: {
+                type: Type.STRING,
+                enum: [
+                  'Web Basics (HTML/CSS/JS)',
+                  'React, Vite & Angular',
+                  'Node, Backend & SQL',
+                  'Python, AI & Statistics',
+                  'UI & Animation Inspiration',
+                  'GitHub Repos & Playgrounds',
+                  'Entry-Level Software Guides',
+                ],
+              },
+              whyRecommended: { type: Type.STRING },
+              learnerFit: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+            },
+            required: ['title', 'url', 'domain', 'category', 'whyRecommended', 'learnerFit'],
+          },
+        },
+        starterCards: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              term: { type: Type.STRING },
+              definition: { type: Type.STRING },
+              hint: { type: Type.STRING },
+              exampleOrFormula: { type: Type.STRING },
+            },
+            required: ['term', 'definition', 'hint', 'exampleOrFormula'],
+          },
+        },
+      },
+      required: [
+        'title',
+        'courseCode',
+        'topicSummary',
+        'detectedSyllabusUnits',
+        'stages',
+        'verifiedResources',
+        'starterCards',
+      ],
+    };
+
+    const styleGuidance: Record<string, string> = {
+      visual:
+        'Lead with vivid spatial/diagram analogies, crisp box-and-arrow visual blueprints in banshoVisualModel, color/shape mental metaphors, and step-by-step visual flows.',
+      auditory:
+        'Lead with unforgettable storytelling, rhythmic spoken hooks, lively MC/coach energy in auditoryScript, everyday metaphors, and call-and-response memory cues.',
+      hands_on:
+        'Lead with fast interactive mini-challenges, build-it-yourself micro-tasks, code/problem puzzles, and trial-and-error intuition.',
+      reading:
+        'Lead with ultra-crisp 60-second cheat sheets, pattern breakdowns, side-by-side contrasts, and high-yield recall flashcards.',
+    };
+
+    const synthesisPrompt = `Design an adaptive, fun, engaging, and unforgettable mastery syllabus map for a student.
+Student Courses: [${knownCourses}]
+Course Code Hint: ${courseCode}
+Topic Goal: ${topicGoal || 'Master uploaded syllabus'}
+Primary Learner Style: ${learnerStyle} (${styleGuidance[learnerStyle]})
+Assistive / Special Needs Accommodations: ${assistiveNeeds || 'Accessible screen-reader/TalkBack ready, clear auditory script, low cognitive clutter'}
+Daily Focus Budget: ${minutesPerDay} minutes/day
+
+Uploaded Syllabus / Reference Excerpt:
+${extractedSyllabus ? extractedSyllabus.slice(0, 18000) : 'No uploaded syllabus — synthesize a progressive, fun curriculum from fundamentals to applied mastery.'}
+
+Verified Reputable Sources Pool (YOU MUST ONLY pick URLs verbatim from this pool—never invent URLs):
+${JSON.stringify(searchCandidates, null, 2)}
+
+Requirements:
+1. Build 4 to 6 sequential mastery stages mapped directly from the syllabus units, blending **Japanese & Chinese learning/teaching methods** with **unforgettable hooks, fun quick-wins, & SM-2 Spaced Repetition**:
+   - \`methodExplanation\`: Open with a vivid, unforgettable **Sticky Analogy** (real-world story/picture) that makes the core concept click instantly and never leave memory.
+   - **Kaizen Speed-Win (改善)**: a fun ${Math.min(10, minutesPerDay)}-minute interactive micro-win in \`kaizenMicroStep\` that gives immediate confidence.
+   - **Kumon Incremental Scaffolding**: a clear solved example followed by a 1-step mastery challenge in \`kumonDrill\`.
+   - **Chinese Hanzi / Radical Chunking**: break intimidating jargon, formulas, or syntax into 3–4 simple reusable building blocks in \`radicalDecomposition\`.
+   - **Japanese Bansho (板書) Visual Blackboard**: an organized arrow-connected flow diagram in \`banshoVisualModel\` (e.g., \`[Input] ──▶ [Core Rule] ──▶ [Result]\`) tailored for visual learners.
+   - **Hansei / Cuòtíběn (錯題本) Mistake Trap**: call out the #1 common misconception and ask a quick reflection check in \`errorReflectionPrompt\`.
+   - **Spaced Repetition**: concrete day intervals (e.g., [1, 3, 7, 21]).
+2. Write \`auditoryScript\` for EVERY stage as an energetic, memorable, plain-English spoken story (60–110 words) — like a charismatic host/coach using vivid analogies and conversational rhythm so auditory learners remember effortlessly.
+3. Select 4 to 8 \`verifiedResources\` using ONLY the exact \`url\` values provided in the Verified Reputable Sources Pool above.
+4. Generate 6 crisp \`starterCards\` with sticky hints ready for 60-second flip practice and SM-2 spaced repetition.${LATEX_GUIDANCE}`;
+
+    const synthesisResp = await generateContentResilient({
+      model: MODEL_NAME,
+      contents: synthesisPrompt,
+      config: {
+        systemInstruction:
+          'You are an inspiring, memorable curriculum architect who turns dry syllabi into fun, unforgettable learning experiences tailored to visual, auditory, hands-on, and reading styles, using Japanese/Chinese mastery pedagogy (Kaizen, Kumon, Bansho, Radical Chunking, Cuòtíběn) and inclusive assistive clarity.',
+        responseMimeType: 'application/json',
+        responseSchema: roadmapSchema,
+      },
+    });
+
+    const parsed = JSON.parse(synthesisResp.text || '{}') as Record<string, unknown>;
+    const allowedUrls = new Set(searchCandidates.map((c) => c.url));
+    const rawVerified = Array.isArray(parsed.verifiedResources)
+      ? (parsed.verifiedResources as Array<Record<string, unknown>>)
+      : [];
+
+    const filteredResources = rawVerified
+      .filter((r) => allowedUrls.has(String(r.url || '').trim()))
+      .slice(0, 10)
+      .map((r) => ({
+        title: String(r.title || 'Verified Resource').slice(0, 160),
+        url: String(r.url || '').trim(),
+        domain: String(r.domain || 'reputable.org').slice(0, 120),
+        category: String(r.category || 'Python, AI & Statistics'),
+        whyRecommended: String(r.whyRecommended || 'Verified curriculum source').slice(0, 400),
+        learnerFit: Array.isArray(r.learnerFit) ? r.learnerFit.map(String).slice(0, 4) : [learnerStyle],
+      }));
+
+    // Ensure at least the top verified search candidates are included if model trimmed any
+    const finalResources =
+      filteredResources.length >= 2
+        ? filteredResources
+        : searchCandidates.slice(0, 5).map((c) => ({
+            title: c.title,
+            url: c.url,
+            domain: c.domain,
+            category: c.category,
+            whyRecommended: c.whyRecommended,
+            learnerFit: [learnerStyle, 'reading'],
+          }));
+
+    res.json({
+      title: String(parsed.title || topicGoal || 'Mastery Roadmap').slice(0, 200),
+      courseCode:
+        courseCode === 'ALL' || courseCode === 'AUTO'
+          ? String(parsed.courseCode || 'GENERAL').slice(0, 24)
+          : courseCode,
+      topicGoal: topicGoal || String(parsed.title || 'Syllabus Mastery'),
+      sourceLabel,
+      learnerStyle,
+      assistiveModeNotes:
+        assistiveNeeds ||
+        'Includes spoken auditory walkthroughs, Bansho visual breakdowns, dyslexia-friendly spacing compatibility, and step-by-step focus mode.',
+      topicSummary: String(parsed.topicSummary || '').slice(0, 3000),
+      detectedSyllabusUnits: Array.isArray(parsed.detectedSyllabusUnits)
+        ? parsed.detectedSyllabusUnits.map(String).slice(0, 24)
+        : [],
+      stages: Array.isArray(parsed.stages)
+        ? (parsed.stages as Array<Record<string, unknown>>).slice(0, 10).map((s, idx) => ({
+            ...s,
+            stageNumber: Number(s.stageNumber) || idx + 1,
+            completed: false,
+          }))
+        : [],
+      verifiedResources: finalResources,
+      starterCards: Array.isArray(parsed.starterCards) ? parsed.starterCards.slice(0, 12) : [],
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  } finally {
+    safeUnlink(file?.path);
+    if (remoteFileName) {
+      try {
+        await ai.files.delete({ name: remoteFileName });
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+  }
+});
+
+// Bite-sized TikTok / YouTube Shorts Study Reel Generator
+app.post('/api/shorts/generate', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const topic = String(req.body.topic || '').trim().slice(0, 240);
+    const courseCode = String(req.body.courseCode || 'ALL').trim().slice(0, 24);
+    const vibe = String(req.body.vibe || 'hype_mc').trim();
+    const count = Math.max(3, Math.min(8, Number(req.body.count) || 6));
+    const courses = Array.isArray(req.body.courses) ? req.body.courses.slice(0, 6) : [];
+    const lectures = Array.isArray(req.body.lectures) ? req.body.lectures.slice(0, 4) : [];
+    const modules = Array.isArray(req.body.modules) ? req.body.modules.slice(0, 4) : [];
+
+    const vibeGuide: Record<string, string> = {
+      hype_mc:
+        'Energetic stage-host MC vibe: sharp opening hooks, punchy momentum, crystal-clear everyday words.',
+      juicy_gossip:
+        'Playful gossip/bestie-tea storytelling: memorable drama and relatable analogies between concepts while keeping facts 100% accurate.',
+      sports_cast:
+        'World Cup / Olympic championship broadcaster vibe: vivid play-by-play energy and dramatic builds.',
+      rapid_exam:
+        'Fast-paced exam speedrun vibe: spotlight classic student traps, edge cases, and high-yield recall.',
+      visual_story:
+        'Japanese Bansho / visual mental-map vibe: paint concrete spatial mental models and clean step sequences.',
+    };
+
+    const contextSummary = [
+      courses.length > 0
+        ? `Courses: ${courses.map((c: Record<string, unknown>) => `${c.code} (${c.title})`).join(', ')}`
+        : '',
+      lectures.length > 0
+        ? `Lectures: ${lectures.map((l: Record<string, unknown>) => `${l.courseCode}: ${l.title} — ${String(l.plainEnglishSummary || '').slice(0, 180)}`).join(' | ')}`
+        : '',
+      modules.length > 0
+        ? `Modules: ${modules.map((m: Record<string, unknown>) => `${m.courseCode}: ${m.title} — ${String(m.overview || '').slice(0, 180)}`).join(' | ')}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const shortsSchema = {
+      type: Type.OBJECT,
+      properties: {
+        shorts: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              kind: {
+                type: Type.STRING,
+                enum: [
+                  'concept_hook',
+                  'quiz_challenge',
+                  'flashcard_flip',
+                  'code_output',
+                  'fix_bug',
+                  'audio_story',
+                ],
+              },
+              courseCode: { type: Type.STRING },
+              topic: { type: Type.STRING },
+              hookLine: { type: Type.STRING },
+              headline: { type: Type.STRING },
+              body: { type: Type.STRING },
+              spokenScript: { type: Type.STRING },
+              takeaway: { type: Type.STRING },
+              codeOrFormula: { type: Type.STRING },
+              buggyCode: { type: Type.STRING },
+              fixedHint: { type: Type.STRING },
+              expectedCheck: { type: Type.STRING },
+              codeLanguage: {
+                type: Type.STRING,
+                enum: ['python', 'javascript', 'sql', 'react'],
+              },
+              options: { type: Type.ARRAY, items: { type: Type.STRING } },
+              correctIndex: { type: Type.INTEGER },
+              cardFront: { type: Type.STRING },
+              cardBack: { type: Type.STRING },
+              cardHint: { type: Type.STRING },
+              visualTheme: {
+                type: Type.STRING,
+                enum: ['obsidian', 'cobalt', 'emerald', 'crimson', 'amber', 'violet'],
+              },
+              durationSec: { type: Type.INTEGER },
+            },
+            required: [
+              'kind',
+              'courseCode',
+              'topic',
+              'hookLine',
+              'headline',
+              'body',
+              'spokenScript',
+              'takeaway',
+              'visualTheme',
+              'durationSec',
+            ],
+          },
+        },
+      },
+      required: ['shorts'],
+    };
+
+    const prompt = [
+      `Create ${count} ultra-engaging, bite-sized TikTok / YouTube Shorts style learning reels for a student.`,
+      `Vibe instruction: ${vibeGuide[vibe] || vibeGuide.hype_mc}`,
+      topic
+        ? `Primary requested topic: "${topic}"`
+        : 'Pick varied high-impact topics across Python, Statistics, AI/ML, SQL, React/JS, and the student’s uploaded materials.',
+      courseCode !== 'ALL' ? `Target course code: ${courseCode}` : '',
+      contextSummary ? `Student workspace context:\n${contextSummary}` : '',
+      `Mix reel kinds across quiz_challenge (MUST include 4 short options + valid correctIndex 0-3), fix_bug (MUST include buggyCode with a subtle 1-3 line Python/JS/React/SQL bug, codeLanguage, fixedHint, and expectedCheck describing the fix!), flashcard_flip (MUST include cardFront, cardBack, cardHint), code_output (include crisp 2-6 line snippet in codeOrFormula with a curiosity trap), concept_hook, and audio_story.`,
+      `Include at least 1 fix_bug reel if the topic relates to coding, Python, SQL, JS, React, or AI. Keep every hookLine under 16 words, every body concise and punchy (2-3 sentences max), spokenScript natural to hear aloud in 15-25 seconds, and takeaway 1 memorable punchline.`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const response = await generateContentResilient({
+      model: MODEL_NAME,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: shortsSchema,
+        temperature: 0.7,
+      },
+    });
+
+    let parsed: { shorts?: Array<Record<string, unknown>> } = { shorts: [] };
+    try {
+      parsed = JSON.parse(response.text || '{}') as { shorts?: Array<Record<string, unknown>> };
+    } catch {
+      parsed = { shorts: [] };
+    }
+
+    const ts = Date.now().toString(36);
+    const validThemes = new Set(['obsidian', 'cobalt', 'emerald', 'crimson', 'amber', 'violet']);
+    const validKinds = new Set([
+      'concept_hook',
+      'quiz_challenge',
+      'flashcard_flip',
+      'code_output',
+      'fix_bug',
+      'audio_story',
+    ]);
+    const validLangs = new Set(['python', 'javascript', 'sql', 'react']);
+
+    const rawShorts: Array<Record<string, unknown>> = Array.isArray(parsed.shorts)
+      ? parsed.shorts
+      : [];
+    const shorts = rawShorts.slice(0, 8).map((s: Record<string, unknown>, idx: number) => {
+      const kind = validKinds.has(String(s.kind)) ? String(s.kind) : 'concept_hook';
+      const theme = validThemes.has(String(s.visualTheme)) ? String(s.visualTheme) : 'cobalt';
+      const options = Array.isArray(s.options) ? s.options.map(String).slice(0, 4) : undefined;
+      const correctIndex =
+        typeof s.correctIndex === 'number' && options && options.length > 0
+          ? Math.max(0, Math.min(options.length - 1, Math.round(s.correctIndex)))
+          : 0;
+      const codeLanguage = validLangs.has(String(s.codeLanguage)) ? String(s.codeLanguage) : 'python';
+
+      return {
+        id: `short_ai_${ts}_${idx}`,
+        kind,
+        courseCode: String(s.courseCode || (courseCode !== 'ALL' ? courseCode : 'GENERAL')).slice(0, 24),
+        topic: String(s.topic || topic || 'Core Mastery').slice(0, 100),
+        hookLine: String(s.hookLine || 'Wait—did you catch this detail?').slice(0, 220),
+        headline: String(s.headline || 'Quick Concept Breakdown').slice(0, 220),
+        body: String(s.body || '').slice(0, 900),
+        spokenScript: String(s.spokenScript || s.body || '').slice(0, 1200),
+        takeaway: String(s.takeaway || '').slice(0, 240),
+        ...(s.codeOrFormula ? { codeOrFormula: String(s.codeOrFormula).slice(0, 600) } : {}),
+        ...(kind === 'fix_bug' && s.buggyCode
+          ? {
+              buggyCode: String(s.buggyCode).slice(0, 600),
+              fixedHint: String(s.fixedHint || 'Inspect syntax, boundary, or mutation behavior.').slice(0, 240),
+              expectedCheck: String(s.expectedCheck || '').slice(0, 300),
+              codeLanguage,
+            }
+          : {}),
+        ...(kind === 'quiz_challenge' && options && options.length >= 2
+          ? { options, correctIndex }
+          : {}),
+        ...(s.cardFront ? { cardFront: String(s.cardFront).slice(0, 240) } : {}),
+        ...(s.cardBack ? { cardBack: String(s.cardBack).slice(0, 600) } : {}),
+        ...(s.cardHint ? { cardHint: String(s.cardHint).slice(0, 180) } : {}),
+        sourceLabel: `AI Shorts · ${topic || 'For You Mix'}`,
+        visualTheme: theme,
+        durationSec: Math.max(12, Math.min(35, Number(s.durationSec) || 20)),
+        isAiGenerated: true,
+      };
+    });
+
+    res.json({ shorts });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// Evaluate a student's interactive Fix-the-Bug micro-challenge inside Study Shorts
+app.post('/api/shorts/check-fix', async (req: Request, res: Response) => {
+  try {
+    const language = String(req.body.language || 'python').slice(0, 24);
+    const buggyCode = String(req.body.buggyCode || '').trim().slice(0, 1000);
+    const userCode = String(req.body.userCode || '').trim().slice(0, 1200);
+    const expectedCheck = String(req.body.expectedCheck || '').trim().slice(0, 400);
+    const topic = String(req.body.topic || '').trim().slice(0, 160);
+
+    if (!userCode) {
+      res.status(400).json({ error: 'Please write or edit the code fix before running the check.' });
+      return;
+    }
+
+    if (userCode.replace(/\s+/g, ' ') === buggyCode.replace(/\s+/g, ' ')) {
+      res.json({
+        passed: false,
+        feedback: 'You have not changed the buggy snippet yet! Look closely at the bug and edit the line before checking.',
+        cleanSolution: '',
+      });
+      return;
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const gradeSchema = {
+      type: Type.OBJECT,
+      properties: {
+        passed: { type: Type.BOOLEAN },
+        feedback: { type: Type.STRING },
+        cleanSolution: { type: Type.STRING },
+      },
+      required: ['passed', 'feedback', 'cleanSolution'],
+    };
+
+    const gradePrompt = [
+      `You are grading a tiny ${language} "Fix-the-Bug" learning short on topic "${topic}".`,
+      `Original buggy code:\n${buggyCode}`,
+      expectedCheck ? `What makes a valid fix:\n${expectedCheck}` : '',
+      `Student's edited code:\n${userCode}`,
+      `Determine if the student actually fixed the bug cleanly (ignoring minor formatting/whitespace/quotes differences).`,
+      `Return passed=true if fixed correctly, otherwise passed=false with encouraging 1-2 sentence diagnostic feedback without giving away everything unless helpful, plus a clean 1-4 line reference cleanSolution.`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const response = await generateContentResilient({
+      model: MODEL_NAME,
+      contents: gradePrompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: gradeSchema,
+        temperature: 0.1,
+      },
+    });
+
+    let parsed: { passed?: boolean; feedback?: string; cleanSolution?: string } = {};
+    try {
+      parsed = JSON.parse(response.text || '{}') as {
+        passed?: boolean;
+        feedback?: string;
+        cleanSolution?: string;
+      };
+    } catch {
+      parsed = {
+        passed: false,
+        feedback: 'Could not verify the fix cleanly—check syntax and try again.',
+        cleanSolution: '',
+      };
+    }
+
+    res.json({
+      passed: Boolean(parsed.passed),
+      feedback: String(parsed.feedback || (parsed.passed ? 'Clean fix!' : 'Not quite yet—check the logic.')),
+      cleanSolution: String(parsed.cleanSolution || ''),
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// Shared Interactions API helper (gemini-4-hydrogen primary + fallback on transient 429/503)
+async function createInteractionTextResilient(opts: {
+  input:
+    | string
+    | Array<
+        | { type: 'text'; text: string }
+        | { type: 'image'; mime_type: string; data: string }
+        | { type: 'audio'; mime_type: string; data: string }
+        | { type: 'document'; mime_type: string; data: string }
+        | { type: 'video'; mime_type: string; data: string }
+      >;
+  system_instruction?: string;
+  schema?: Record<string, unknown>;
+  model?: string;
+}): Promise<string> {
+  const primary = opts.model || MODEL_NAME;
+  const modelsToTry =
+    primary === FALLBACK_MODEL_NAME ? [primary] : [primary, FALLBACK_MODEL_NAME];
+  let lastErr: unknown;
+
+  for (const model of modelsToTry) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const interaction = await ai.interactions.create({
+          model,
+          input: opts.input as never,
+          ...(opts.system_instruction ? { system_instruction: opts.system_instruction } : {}),
+          ...(opts.schema
+            ? {
+                response_format: {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: opts.schema,
+                },
+              }
+            : {}),
+          store: false,
+        } as never);
+        const outText =
+          (interaction as { output_text?: string }).output_text ??
+          '';
+        return outText;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isTransient =
+          msg.includes('503') ||
+          msg.includes('UNAVAILABLE') ||
+          msg.includes('429') ||
+          msg.includes('RESOURCE_EXHAUSTED');
+        if (!isTransient) throw err;
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+async function buildInputBlockFromUploadedFile(
+  file: Express.Multer.File,
+): Promise<
+  | { type: 'image'; mime_type: string; data: string }
+  | { type: 'document'; mime_type: 'application/pdf'; data: string }
+  | { type: 'audio'; mime_type: string; data: string }
+  | { type: 'text'; text: string }
+> {
+  const ext = path.extname(file.originalname).toLowerCase();
+  const mime = String(file.mimetype || '').toLowerCase();
+
+  if (
+    mime.startsWith('image/') ||
+    ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)
+  ) {
+    const safeMime =
+      mime.startsWith('image/') && mime !== 'image/*'
+        ? mime
+        : ext === '.png'
+          ? 'image/png'
+          : ext === '.webp'
+            ? 'image/webp'
+            : 'image/jpeg';
+    const data = fs.readFileSync(file.path).toString('base64');
+    return { type: 'image', mime_type: safeMime, data };
+  }
+
+  if (mime === 'application/pdf' || ext === '.pdf') {
+    const buf = fs.readFileSync(file.path);
+    if (buf.length <= 20 * 1024 * 1024) {
+      return { type: 'document', mime_type: 'application/pdf', data: buf.toString('base64') };
+    }
+  }
+
+  if (
+    mime.startsWith('audio/') ||
+    ['.mp3', '.wav', '.m4a', '.ogg', '.aac', '.webm'].includes(ext)
+  ) {
+    const buf = fs.readFileSync(file.path);
+    if (buf.length <= 16 * 1024 * 1024) {
+      const safeMime =
+        mime.startsWith('audio/')
+          ? mime
+          : ext === '.wav'
+            ? 'audio/wav'
+            : ext === '.ogg'
+              ? 'audio/ogg'
+              : 'audio/mpeg';
+      return { type: 'audio', mime_type: safeMime, data: buf.toString('base64') };
+    }
+  }
+
+  const extracted = await extractReadableTextFromUpload(file.path, file.originalname);
+  return {
+    type: 'text',
+    text: `[Uploaded File: ${file.originalname}]\n${extracted.slice(0, 28000)}`,
+  };
+}
+
+// 1. Prepare uploaded Video or Audio file inside Study Shorts Studio for timestamp clipping
+app.post(
+  '/api/shorts/prepare-media',
+  upload.single('file'),
+  async (req: Request, res: Response) => {
+    const file = req.file;
+    try {
+      if (!file) {
+        res.status(400).json({ error: 'Please select or drop a video or audio file first.' });
+        return;
+      }
+
+      pruneVideoSessions(UPLOADS_DIR);
+      const sessionId = createVideoSessionId();
+      const sessionDir = path.join(getVideoSessionsRoot(UPLOADS_DIR), sessionId);
+      const prepared = await prepareLectureMedia(file.path, sessionDir, file.originalname);
+      const durationSec = Math.max(15, prepared.probe.durationSeconds || 60);
+
+      const screenshotPaths: string[] = [];
+      const frames: Array<{ index: number; seconds: number; timestamp: string; imageUrl: string }> =
+        [];
+      if (prepared.videoPath && fs.existsSync(prepared.videoPath)) {
+        const slots = 6;
+        for (let i = 0; i < slots; i++) {
+          const seekSec = Math.max(
+            0,
+            Math.min(Math.max(1, durationSec - 2), Math.floor(((i + 0.5) / slots) * durationSec)),
+          );
+          const jpgPath = path.join(sessionDir, `short_frame_${i}.jpg`);
+          const ok = await extractFrameJpg(prepared.videoPath, seekSec, jpgPath);
+          if (ok) {
+            const idx = screenshotPaths.length;
+            screenshotPaths.push(jpgPath);
+            frames.push({
+              index: idx,
+              seconds: seekSec,
+              timestamp: formatDurationClock(seekSec),
+              imageUrl: `/api/video/frame/${sessionId}/${idx}`,
+            });
+          }
+        }
+      }
+
+      registerVideoSession({
+        sessionId,
+        dirPath: sessionDir,
+        videoPath: prepared.videoPath,
+        audioPath: prepared.audioPath,
+        originalFileName: file.originalname,
+        mimeType: prepared.videoPath ? 'video/mp4' : 'audio/mpeg',
+        durationSeconds: durationSec,
+        screenshotPaths,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + SESSION_TTL_MS,
+      });
+
+      let suggestedClips: Array<{
+        title: string;
+        startSec: number;
+        endSec: number;
+        hook: string;
+        takeaway: string;
+      }> = [];
+
+      if (process.env.GEMINI_API_KEY && prepared.audioPath && fs.existsSync(prepared.audioPath)) {
+        try {
+          const audioStats = fs.statSync(prepared.audioPath);
+          if (audioStats.size <= 16 * 1024 * 1024) {
+            const audioB64 = fs.readFileSync(prepared.audioPath).toString('base64');
+            const clipSchema = {
+              type: 'object',
+              properties: {
+                clips: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      title: { type: 'string' },
+                      startSec: { type: 'integer' },
+                      endSec: { type: 'integer' },
+                      hook: { type: 'string' },
+                      takeaway: { type: 'string' },
+                    },
+                    required: ['title', 'startSec', 'endSec', 'hook', 'takeaway'],
+                  },
+                },
+              },
+              required: ['clips'],
+            };
+
+            const rawJson = await createInteractionTextResilient({
+              model: MODEL_NAME,
+              input: [
+                { type: 'audio', mime_type: 'audio/mpeg', data: audioB64 },
+                {
+                  type: 'text',
+                  text: `This recording "${file.originalname}" is ${durationSec} seconds long. Pick 3 to 5 high-yield 15-to-45 second clip segments that would make addictive TikTok / YouTube Shorts learning clips. Keep startSec and endSec strictly within [0, ${durationSec}].`,
+                },
+              ],
+              schema: clipSchema,
+            });
+            const parsed = JSON.parse(rawJson || '{}') as {
+              clips?: Array<Record<string, unknown>>;
+            };
+            if (Array.isArray(parsed.clips)) {
+              suggestedClips = parsed.clips.slice(0, 5).map((c, idx) => {
+                const start = Math.max(0, Math.min(durationSec - 5, Math.round(Number(c.startSec) || 0)));
+                const end = Math.max(
+                  start + 8,
+                  Math.min(durationSec, Math.round(Number(c.endSec) || start + 25)),
+                );
+                return {
+                  title: String(c.title || `Highlight Clip ${idx + 1}`).slice(0, 120),
+                  startSec: start,
+                  endSec: end,
+                  hook: String(c.hook || 'Watch this key moment').slice(0, 160),
+                  takeaway: String(c.takeaway || '').slice(0, 200),
+                };
+              });
+            }
+          }
+        } catch {
+          // Graceful fallback below if clip suggestion skips
+        }
+      }
+
+      if (suggestedClips.length === 0) {
+        const seg = Math.max(15, Math.min(35, Math.floor(durationSec / 3)));
+        suggestedClips = [0, 1, 2].map((i) => {
+          const start = Math.min(Math.max(0, durationSec - 10), i * seg);
+          const end = Math.min(durationSec, start + seg);
+          return {
+            title: `Clip Part ${i + 1} (${formatDurationClock(start)} - ${formatDurationClock(end)})`,
+            startSec: start,
+            endSec: end,
+            hook: 'Tap to clip and turn this exact segment into an interactive Short.',
+            takeaway: `Focused highlight from ${file.originalname}`,
+          };
+        });
+      }
+
+      res.json({
+        sessionId,
+        originalFileName: file.originalname,
+        durationSeconds: durationSec,
+        durationFormatted: formatDurationClock(durationSec),
+        hasVideo: Boolean(prepared.videoPath),
+        streamUrl: `/api/video/stream/${sessionId}`,
+        frames,
+        suggestedClips,
+      });
+    } catch (err) {
+      const gErr = extractGeminiError(err);
+      res.status(gErr.status).json({ error: gErr.message });
+    } finally {
+      safeUnlink(file?.path);
+    }
+  },
+);
+
+// 2. Create Study Shorts from ANY source: video clip, audio clip, flashcards, screenshots, docs, or topic
+app.post(
+  '/api/shorts/from-media',
+  upload.array('files', 6),
+  async (req: Request, res: Response) => {
+    const files = (Array.isArray(req.files) ? req.files : []) as Express.Multer.File[];
+    const tempClipFiles: string[] = [];
+
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+        return;
+      }
+
+      const sourceType = String(req.body.sourceType || 'topic').trim();
+      const topic = String(req.body.topic || '').trim().slice(0, 240);
+      const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+      const vibe = String(req.body.vibe || 'hype_mc').trim();
+      const formatPreference = String(req.body.formatPreference || 'auto').trim();
+      const count = Math.max(1, Math.min(6, Number(req.body.count) || 4));
+      const pastedText = String(req.body.pastedText || '').trim().slice(0, 24000);
+      const videoSessionId = String(req.body.videoSessionId || '').trim();
+      const clipStartSec = Math.max(0, Math.round(Number(req.body.clipStartSec) || 0));
+      const clipEndSec = Math.max(clipStartSec + 5, Math.round(Number(req.body.clipEndSec) || clipStartSec + 30));
+      const clipTitle = String(req.body.clipTitle || '').trim().slice(0, 140);
+      const flashcardsJson = String(req.body.flashcardsJson || '').trim().slice(0, 24000);
+
+      const inputBlocks: Array<
+        | { type: 'text'; text: string }
+        | { type: 'image'; mime_type: string; data: string }
+        | { type: 'audio'; mime_type: string; data: string }
+        | { type: 'document'; mime_type: 'application/pdf'; data: string }
+      > = [];
+
+      for (const f of files) {
+        inputBlocks.push(await buildInputBlockFromUploadedFile(f));
+      }
+
+      let activeVideoRec: ReturnType<typeof getVideoSession> = null;
+      let posterFrameUrl: string | undefined;
+
+      if (videoSessionId) {
+        activeVideoRec = getVideoSession(videoSessionId);
+        if (activeVideoRec) {
+          // Extract a clean poster frame right at clipStartSec so the reel card looks crisp
+          if (activeVideoRec.videoPath && fs.existsSync(activeVideoRec.videoPath)) {
+            const framePath = path.join(
+              activeVideoRec.dirPath,
+              `clip_poster_${clipStartSec}_${Date.now()}.jpg`,
+            );
+            const okFrame = await extractFrameJpg(
+              activeVideoRec.videoPath,
+              Math.min(Math.max(0, activeVideoRec.durationSeconds - 1), clipStartSec + 1),
+              framePath,
+            );
+            if (okFrame) {
+              const frameIdx = activeVideoRec.screenshotPaths.length;
+              activeVideoRec.screenshotPaths.push(framePath);
+              posterFrameUrl = `/api/video/frame/${videoSessionId}/${frameIdx}`;
+            }
+
+            // Cut small audio slice of that exact [clipStartSec, clipEndSec] clip for Gemini to hear
+            const clipAudioPath = path.join(
+              activeVideoRec.dirPath,
+              `short_audio_${clipStartSec}_${clipEndSec}_${Date.now()}.mp4`,
+            );
+            try {
+              const cutOk = await cutVideoClip(
+                activeVideoRec.videoPath,
+                clipStartSec,
+                Math.min(clipStartSec + 90, clipEndSec),
+                clipAudioPath,
+              );
+              if (cutOk && fs.statSync(clipAudioPath).size <= 16 * 1024 * 1024) {
+                tempClipFiles.push(clipAudioPath);
+                const audioB64 = fs.readFileSync(clipAudioPath).toString('base64');
+                inputBlocks.push({
+                  type: 'audio',
+                  mime_type: 'video/mp4',
+                  data: audioB64,
+                });
+              }
+            } catch {
+              // Fallback to thumbnail image + prompt metadata if clip cut fails
+              if (posterFrameUrl) {
+                const frameFile = activeVideoRec.screenshotPaths[activeVideoRec.screenshotPaths.length - 1];
+                if (frameFile && fs.existsSync(frameFile)) {
+                  inputBlocks.push({
+                    type: 'image',
+                    mime_type: 'image/jpeg',
+                    data: fs.readFileSync(frameFile).toString('base64'),
+                  });
+                }
+              }
+            }
+          } else if (activeVideoRec.audioPath && fs.existsSync(activeVideoRec.audioPath)) {
+            const stat = fs.statSync(activeVideoRec.audioPath);
+            if (stat.size <= 16 * 1024 * 1024) {
+              inputBlocks.push({
+                type: 'audio',
+                mime_type: 'audio/mpeg',
+                data: fs.readFileSync(activeVideoRec.audioPath).toString('base64'),
+              });
+            }
+          }
+        }
+      }
+
+      if (flashcardsJson) {
+        inputBlocks.push({
+          type: 'text',
+          text: `Student Flashcards Deck to convert into swipeable Study Shorts:\n${flashcardsJson}`,
+        });
+      }
+
+      if (pastedText) {
+        inputBlocks.push({
+          type: 'text',
+          text: `Provided Notes / Material:\n${pastedText}`,
+        });
+      }
+
+      if (inputBlocks.length === 0 && !topic) {
+        res.status(400).json({
+          error: 'Provide a topic, upload a screenshot/video/document, or select flashcards first.',
+        });
+        return;
+      }
+
+      const vibeHint =
+        vibe === 'juicy_gossip'
+          ? 'Playful, memorable storytelling drama with 100% factual accuracy.'
+          : vibe === 'sports_cast'
+            ? 'High-energy sports announcer play-by-play energy.'
+            : vibe === 'rapid_exam'
+              ? 'Fast exam speedrun highlighting traps and high-yield recall.'
+              : vibe === 'visual_story'
+                ? 'Vivid mental model / Bansho visual explanation.'
+                : 'Sharp, addictive stage-host MC energy.';
+
+      const formatInstruction =
+        formatPreference !== 'auto'
+          ? `Prefer reel kind="${formatPreference}" for all or most generated shorts.`
+          : 'Vary across quiz_challenge (4 options + correctIndex), flashcard_flip (cardFront/cardBack/cardHint), concept_hook, audio_story, code_output, and fix_bug when code is shown.';
+
+      const promptSummary = [
+        `Create ${count} bite-sized TikTok / YouTube Shorts learning reels.`,
+        `Source Mode: ${sourceType}`,
+        courseCode !== 'ALL' ? `Course Code: ${courseCode}` : '',
+        topic ? `Topic / Goal: ${topic}` : '',
+        videoSessionId && activeVideoRec
+          ? `Clip Window: ${formatDurationClock(clipStartSec)} to ${formatDurationClock(clipEndSec)} from "${activeVideoRec.originalFileName}"${clipTitle ? ` (${clipTitle})` : ''}. Focus specifically on what happens during this exact clip window!`
+          : '',
+        `Vibe: ${vibeHint}`,
+        formatInstruction,
+        `Make every hookLine punchy (<15 words), headline crisp, body 2-3 clear sentences, spokenScript natural to read aloud, and takeaway a sticky 1-line punchline.`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      inputBlocks.push({ type: 'text', text: promptSummary });
+
+      const shortsSchema = {
+        type: 'object',
+        properties: {
+          shorts: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                kind: {
+                  type: 'string',
+                  enum: [
+                    'concept_hook',
+                    'quiz_challenge',
+                    'flashcard_flip',
+                    'code_output',
+                    'fix_bug',
+                    'audio_story',
+                  ],
+                },
+                courseCode: { type: 'string' },
+                topic: { type: 'string' },
+                hookLine: { type: 'string' },
+                headline: { type: 'string' },
+                body: { type: 'string' },
+                spokenScript: { type: 'string' },
+                takeaway: { type: 'string' },
+                codeOrFormula: { type: 'string' },
+                buggyCode: { type: 'string' },
+                fixedHint: { type: 'string' },
+                expectedCheck: { type: 'string' },
+                codeLanguage: {
+                  type: 'string',
+                  enum: ['python', 'javascript', 'sql', 'react'],
+                },
+                options: { type: 'array', items: { type: 'string' } },
+                correctIndex: { type: 'integer' },
+                cardFront: { type: 'string' },
+                cardBack: { type: 'string' },
+                cardHint: { type: 'string' },
+                visualTheme: {
+                  type: 'string',
+                  enum: ['obsidian', 'cobalt', 'emerald', 'crimson', 'amber', 'violet'],
+                },
+                durationSec: { type: 'integer' },
+              },
+              required: [
+                'kind',
+                'courseCode',
+                'topic',
+                'hookLine',
+                'headline',
+                'body',
+                'spokenScript',
+                'takeaway',
+                'visualTheme',
+                'durationSec',
+              ],
+            },
+          },
+        },
+        required: ['shorts'],
+      };
+
+      const rawJson = await createInteractionTextResilient({
+        model: MODEL_NAME,
+        input: inputBlocks,
+        system_instruction: `You are StudyTrack AI's Shorts Studio director. Turn any uploaded video clip, audio, screenshot, PDF, flashcard deck, or topic into ultra-engaging vertical learning Shorts.${LATEX_GUIDANCE}`,
+        schema: shortsSchema,
+      });
+
+      const parsed = JSON.parse(rawJson || '{}') as { shorts?: Array<Record<string, unknown>> };
+      const ts = Date.now().toString(36);
+      const validThemes = new Set(['obsidian', 'cobalt', 'emerald', 'crimson', 'amber', 'violet']);
+      const validKinds = new Set([
+        'concept_hook',
+        'quiz_challenge',
+        'flashcard_flip',
+        'code_output',
+        'fix_bug',
+        'audio_story',
+      ]);
+      const validLangs = new Set(['python', 'javascript', 'sql', 'react']);
+
+      const mediaKind =
+        videoSessionId && activeVideoRec
+          ? activeVideoRec.videoPath
+            ? 'video_clip'
+            : 'audio_clip'
+          : sourceType === 'screenshot'
+            ? 'image_slide'
+            : 'none';
+
+      const sourceLabelBase =
+        videoSessionId && activeVideoRec
+          ? `Clip ${formatDurationClock(clipStartSec)}–${formatDurationClock(clipEndSec)} · ${activeVideoRec.originalFileName}`
+          : files.length > 0
+            ? `Shorts Studio · ${files[0].originalname}`
+            : sourceType === 'flashcards'
+              ? 'Shorts Studio · Flashcards Deck'
+              : `Shorts Studio · ${topic || 'Custom Topic'}`;
+
+      const rawShorts = Array.isArray(parsed.shorts) ? parsed.shorts : [];
+      const shorts = rawShorts.slice(0, 6).map((s, idx) => {
+        const kind = validKinds.has(String(s.kind)) ? String(s.kind) : 'concept_hook';
+        const theme = validThemes.has(String(s.visualTheme)) ? String(s.visualTheme) : 'cobalt';
+        const options = Array.isArray(s.options) ? s.options.map(String).slice(0, 4) : undefined;
+        const correctIndex =
+          typeof s.correctIndex === 'number' && options && options.length > 0
+            ? Math.max(0, Math.min(options.length - 1, Math.round(s.correctIndex)))
+            : 0;
+        const codeLanguage = validLangs.has(String(s.codeLanguage)) ? String(s.codeLanguage) : 'python';
+
+        return {
+          id: `short_custom_${ts}_${idx}`,
+          kind,
+          courseCode: String(s.courseCode || (courseCode !== 'ALL' ? courseCode : 'GENERAL')).slice(0, 24),
+          topic: String(s.topic || topic || clipTitle || 'Custom Short').slice(0, 100),
+          hookLine: String(s.hookLine || 'Watch this quick breakdown!').slice(0, 220),
+          headline: String(s.headline || clipTitle || 'Key Concept Short').slice(0, 220),
+          body: String(s.body || '').slice(0, 900),
+          spokenScript: String(s.spokenScript || s.body || '').slice(0, 1200),
+          takeaway: String(s.takeaway || '').slice(0, 240),
+          ...(s.codeOrFormula ? { codeOrFormula: String(s.codeOrFormula).slice(0, 600) } : {}),
+          ...(kind === 'fix_bug' && s.buggyCode
+            ? {
+                buggyCode: String(s.buggyCode).slice(0, 600),
+                fixedHint: String(s.fixedHint || 'Inspect syntax or edge case.').slice(0, 240),
+                expectedCheck: String(s.expectedCheck || '').slice(0, 300),
+                codeLanguage,
+              }
+            : {}),
+          ...(kind === 'quiz_challenge' && options && options.length >= 2
+            ? { options, correctIndex }
+            : {}),
+          ...(s.cardFront ? { cardFront: String(s.cardFront).slice(0, 240) } : {}),
+          ...(s.cardBack ? { cardBack: String(s.cardBack).slice(0, 600) } : {}),
+          ...(s.cardHint ? { cardHint: String(s.cardHint).slice(0, 180) } : {}),
+          sourceLabel: sourceLabelBase.slice(0, 140),
+          visualTheme: theme,
+          durationSec: Math.max(
+            12,
+            Math.min(
+              60,
+              videoSessionId ? Math.max(12, clipEndSec - clipStartSec) : Number(s.durationSec) || 20,
+            ),
+          ),
+          isAiGenerated: true,
+          mediaKind,
+          sourceFormat: sourceType as
+            | 'topic'
+            | 'video_clip'
+            | 'audio_clip'
+            | 'flashcards'
+            | 'screenshot'
+            | 'document',
+          ...(videoSessionId && activeVideoRec
+            ? {
+                videoSessionId,
+                clipStartSec,
+                clipEndSec,
+                mediaUrl: `/api/video/stream/${videoSessionId}`,
+                ...(posterFrameUrl ? { posterFrameUrl } : {}),
+              }
+            : {}),
+        };
+      });
+
+      res.json({ shorts });
+    } catch (err) {
+      const gErr = extractGeminiError(err);
+      res.status(gErr.status).json({ error: gErr.message });
+    } finally {
+      for (const f of files) safeUnlink(f.path);
+      for (const t of tempClipFiles) safeUnlink(t);
+    }
+  },
+);
+
+// 3. Drag-and-Drop Quiz Bank / Completed Quiz Importer (Screenshots, PDF, DOCX, TXT, CSV, JSON, IPYNB)
+app.post(
+  '/api/quiz/import',
+  upload.array('files', 6),
+  async (req: Request, res: Response) => {
+    const files = (Array.isArray(req.files) ? req.files : []) as Express.Multer.File[];
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+        return;
+      }
+
+      const courseCode = String(req.body.courseCode || 'ALL').trim().slice(0, 24);
+      const titleHint = String(req.body.titleHint || '').trim().slice(0, 180);
+      const pastedText = String(req.body.pastedText || '').trim().slice(0, 32000);
+      const difficultyRaw = String(req.body.difficulty || 'Standard').trim();
+      const difficulty =
+        difficultyRaw === 'Review' || difficultyRaw === 'Challenge' ? difficultyRaw : 'Standard';
+
+      const inputBlocks: Array<
+        | { type: 'text'; text: string }
+        | { type: 'image'; mime_type: string; data: string }
+        | { type: 'audio'; mime_type: string; data: string }
+        | { type: 'document'; mime_type: 'application/pdf'; data: string }
+      > = [];
+
+      for (const f of files) {
+        inputBlocks.push(await buildInputBlockFromUploadedFile(f));
+      }
+
+      if (pastedText) {
+        inputBlocks.push({
+          type: 'text',
+          text: `Pasted Question Bank / Quiz Content:\n${pastedText}`,
+        });
+      }
+
+      if (inputBlocks.length === 0) {
+        res.status(400).json({
+          error: 'Please drop at least one quiz file/screenshot or paste your question bank text.',
+        });
+        return;
+      }
+
+      inputBlocks.push({
+        type: 'text',
+        text: `Extract ALL quiz questions from the attached screenshots, PDFs, files, or text into a clean interactive mastery quiz.${courseCode !== 'ALL' ? ` Target courseCode: ${courseCode}.` : ''}${titleHint ? ` Preferred title: ${titleHint}.` : ''} For multiple-choice questions, preserve exact choices (up to 4 options; if the answer key is visible, use it, otherwise solve carefully and set correctOptionIndex 0..3). For open-ended questions without choices, set type="short", options=[], correctOptionIndex=0, and write a crystal-clear modelAnswer + explanation.`,
+      });
+
+      const importSchema = {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          courseCode: { type: 'string' },
+          topicFocus: { type: 'string' },
+          questions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                type: { type: 'string', enum: ['mcq', 'short'] },
+                prompt: { type: 'string' },
+                options: { type: 'array', items: { type: 'string' } },
+                correctOptionIndex: { type: 'integer' },
+                modelAnswer: { type: 'string' },
+                explanation: { type: 'string' },
+                conceptFocus: { type: 'string' },
+                courseCode: { type: 'string' },
+                sourceTitle: { type: 'string' },
+              },
+              required: [
+                'id',
+                'type',
+                'prompt',
+                'options',
+                'correctOptionIndex',
+                'modelAnswer',
+                'explanation',
+                'conceptFocus',
+                'courseCode',
+                'sourceTitle',
+              ],
+            },
+          },
+        },
+        required: ['title', 'courseCode', 'topicFocus', 'questions'],
+      };
+
+      const rawJson = await createInteractionTextResilient({
+        model: MODEL_NAME,
+        input: inputBlocks,
+        system_instruction: `You are an expert educational assessment parser. Faithfully digitize every question from screenshots, PDFs, Word docs, CSVs, text files, or pasted question banks (up to 35 questions). Always verify the factual right answer and write a warm, crystal-clear explanation so the student can master every concept.${LATEX_GUIDANCE}`,
+        schema: importSchema,
+      });
+
+      const parsed = JSON.parse(rawJson || '{}') as {
+        title?: string;
+        courseCode?: string;
+        topicFocus?: string;
+        questions?: Array<Record<string, unknown>>;
+      };
+
+      const rawQuestions = Array.isArray(parsed.questions) ? parsed.questions.slice(0, 35) : [];
+      if (rawQuestions.length === 0) {
+        res.status(422).json({
+          error: 'Could not detect clear quiz questions in that upload. Try a clearer screenshot or paste the questions.',
+        });
+        return;
+      }
+
+      const fallbackSource = files[0]?.originalname || 'Uploaded Question Bank';
+      const questions = rawQuestions.map((q, idx) => {
+        const isMcq = q.type !== 'short';
+        const rawOpts = Array.isArray(q.options) ? q.options.map(String).slice(0, 4) : [];
+        return {
+          id: String(q.id || `q${idx + 1}`).slice(0, 40),
+          type: isMcq && rawOpts.length >= 2 ? ('mcq' as const) : ('short' as const),
+          prompt: String(q.prompt || `Question ${idx + 1}`).slice(0, 1200),
+          ...(isMcq && rawOpts.length >= 2
+            ? {
+                options: rawOpts,
+                correctOptionIndex: Math.max(
+                  0,
+                  Math.min(rawOpts.length - 1, Math.round(Number(q.correctOptionIndex) || 0)),
+                ),
+              }
+            : {}),
+          modelAnswer: String(q.modelAnswer || rawOpts[Number(q.correctOptionIndex) || 0] || '').slice(
+            0,
+            1200,
+          ),
+          explanation: String(q.explanation || 'Review the core concept behind this question.').slice(
+            0,
+            1200,
+          ),
+          conceptFocus: String(q.conceptFocus || parsed.topicFocus || 'Imported Concept').slice(0, 140),
+          courseCode: String(q.courseCode || (courseCode === 'ALL' ? 'GENERAL' : courseCode)).slice(
+            0,
+            24,
+          ),
+          sourceTitle: String(q.sourceTitle || fallbackSource).slice(0, 160),
+        };
+      });
+
+      res.json({
+        title: String(parsed.title || titleHint || `Imported: ${fallbackSource}`).slice(0, 180),
+        courseCode: String(parsed.courseCode || (courseCode === 'ALL' ? 'GENERAL' : courseCode)).slice(
+          0,
+          24,
+        ),
+        topicFocus: String(parsed.topicFocus || 'Uploaded Question Bank').slice(0, 180),
+        difficulty,
+        questions,
+        answers: [],
+        score: 0,
+        totalQuestions: questions.length,
+        completed: false,
+      });
+    } catch (err) {
+      const gErr = extractGeminiError(err);
+      res.status(gErr.status).json({ error: gErr.message });
+    } finally {
+      for (const f of files) safeUnlink(f.path);
+    }
+  },
+);
+
+// 4. Concept Mastery Follow-Up Drill (Fresh angle check when user misses a quiz question)
+app.post('/api/quiz/mastery-followup', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured in server secrets.' });
+      return;
+    }
+
+    const prompt = String(req.body.prompt || '').trim().slice(0, 1200);
+    const wrongAnswer = String(req.body.wrongAnswer || '').trim().slice(0, 500);
+    const modelAnswer = String(req.body.modelAnswer || '').trim().slice(0, 800);
+    const conceptFocus = String(req.body.conceptFocus || 'Core Concept').trim().slice(0, 180);
+    const courseCode = String(req.body.courseCode || 'GENERAL').trim().slice(0, 24);
+
+    if (!prompt) {
+      res.status(400).json({ error: 'Question prompt is required.' });
+      return;
+    }
+
+    const masterySchema = {
+      type: 'object',
+      properties: {
+        conceptBreakdown: { type: 'string' },
+        followupQuestion: {
+          type: 'object',
+          properties: {
+            prompt: { type: 'string' },
+            options: { type: 'array', items: { type: 'string' } },
+            correctOptionIndex: { type: 'integer' },
+            explanation: { type: 'string' },
+          },
+          required: ['prompt', 'options', 'correctOptionIndex', 'explanation'],
+        },
+      },
+      required: ['conceptBreakdown', 'followupQuestion'],
+    };
+
+    const rawJson = await createInteractionTextResilient({
+      model: MODEL_NAME,
+      input: [
+        `Course: ${courseCode}`,
+        `Concept to Master: ${conceptFocus}`,
+        `Missed Question: ${prompt}`,
+        wrongAnswer ? `Student's Wrong Answer: ${wrongAnswer}` : '',
+        modelAnswer ? `Correct Reference Answer: ${modelAnswer}` : '',
+        `1. Explain in 2-3 friendly, super clear sentences why the misconception happens and the exact mental shortcut to get it right every time.`,
+        `2. Create ONE brand-new 4-option multiple-choice verification question testing the SAME concept from a slightly different angle so the student proves they truly understand it.`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      system_instruction: `You are an encouraging mastery tutor. Never let a student move past a missed concept confused—clarify it plainly and test them immediately with a fresh 4-option check.${LATEX_GUIDANCE}`,
+      schema: masterySchema,
+    });
+
+    const parsed = JSON.parse(rawJson || '{}') as {
+      conceptBreakdown?: string;
+      followupQuestion?: {
+        prompt?: string;
+        options?: string[];
+        correctOptionIndex?: number;
+        explanation?: string;
+      };
+    };
+
+    const fq = parsed.followupQuestion || {};
+    const opts = Array.isArray(fq.options) ? fq.options.map(String).slice(0, 4) : [];
+    while (opts.length < 2) {
+      opts.push(opts.length === 0 ? modelAnswer || 'Apply the core principle' : 'Ignore the rule');
+    }
+
+    res.json({
+      conceptBreakdown: String(
+        parsed.conceptBreakdown ||
+          `Focus on ${conceptFocus}: ${modelAnswer || 'review the key rule and try this fresh check.'}`,
+      ),
+      followupQuestion: {
+        prompt: String(fq.prompt || `Quick Concept Check: What best describes ${conceptFocus}?`),
+        options: opts,
+        correctOptionIndex: Math.max(
+          0,
+          Math.min(opts.length - 1, Math.round(Number(fq.correctOptionIndex) || 0)),
+        ),
+        explanation: String(fq.explanation || modelAnswer || 'Nice work mastering this concept!'),
+      },
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// Ensure unmatched /api/* endpoints NEVER fall through to HTML (index.html)
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+// Global JSON error handler for Multer upload errors, payload limits, and malformed requests
+app.use(
+  (
+    err: unknown,
+    req: Request,
+    res: Response,
+    next: (err?: unknown) => void,
+  ) => {
+    if (!req.path.startsWith('/api/')) {
+      next(err);
+      return;
+    }
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const e = err as { name?: string; code?: string; status?: number; type?: string; message?: string };
+    if (e?.code === 'LIMIT_FILE_SIZE' || e?.type === 'entity.too.large' || e?.status === 413) {
+      res.status(413).json({
+        error: 'Uploaded file is too large. Please compress the file or upload a smaller PDF.',
+      });
+      return;
+    }
+    if (e?.name === 'MulterError' || e?.code === 'LIMIT_UNEXPECTED_FILE') {
+      res.status(400).json({
+        error: e.message || 'Invalid file upload field. Please re-select the file and try again.',
+      });
+      return;
+    }
+    res.status(e?.status && e.status >= 400 && e.status < 600 ? e.status : 500).json({
+      error: e?.message || 'Server error while handling API request.',
+    });
+  },
+);
+
 async function startServer() {
-  if (process.env.NODE_ENV !== 'production') {
+  const distDir = path.join(ROOT_DIR, 'dist');
+  const hasBuiltDist = fs.existsSync(path.join(distDir, 'index.html'));
+  const isRunningUnderTsx = process.execArgv.some((arg) => arg.includes('tsx'));
+  const useProductionDist =
+    process.env.NODE_ENV === 'production' || (!isRunningUnderTsx && hasBuiltDist);
+
+  if (!useProductionDist) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
     });
+
+    // Serve a zero-WebSocket /@vite/client shim in middleware mode so CSS & module helpers
+    // work cleanly while HMR WebSockets remain disabled (prevents "WebSocket closed without opened").
+    app.get('/@vite/client', (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(`
+const sheetsMap = new Map();
+const linkSheetsMap = new Map();
+if (typeof document !== 'undefined') {
+  document.querySelectorAll('style[data-vite-dev-id]').forEach((el) => {
+    sheetsMap.set(el.getAttribute('data-vite-dev-id'), el);
+  });
+  document.querySelectorAll('link[rel="stylesheet"][data-vite-dev-id]').forEach((el) => {
+    linkSheetsMap.set(el.getAttribute('data-vite-dev-id'), el);
+  });
+}
+let lastInsertedStyle;
+export function updateStyle(id, content) {
+  if (linkSheetsMap.has(id)) return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    if (!lastInsertedStyle) {
+      document.head.appendChild(style);
+      setTimeout(() => { lastInsertedStyle = undefined; }, 0);
+    } else {
+      lastInsertedStyle.insertAdjacentElement('afterend', style);
+    }
+    lastInsertedStyle = style;
+  } else if (style.textContent !== content) {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+export function removeStyle(id) {
+  if (linkSheetsMap.has(id)) {
+    document.querySelectorAll('link[rel="stylesheet"][data-vite-dev-id="' + CSS.escape(id) + '"]').forEach((el) => el.remove());
+    linkSheetsMap.delete(id);
+  }
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  const data = {};
+  return {
+    data,
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export class ErrorOverlay extends HTMLElement {}
+`);
+    });
+
     app.use(vite.middlewares);
   } else {
-    const distDir = path.join(ROOT_DIR, 'dist');
     app.use(express.static(distDir));
-    app.get('/{*splat}', (_req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API endpoint not found.' });
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+
+  // Real-Time Gemini Live API WebSocket bridge (model: gemini-3.8-live)
+  const liveWss = new WebSocketServer({ server: httpServer, path: '/ws/live' });
+  const VALID_LIVE_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
+
+  liveWss.on('connection', (clientWs: WebSocket) => {
+    let liveSession: Awaited<ReturnType<typeof ai.live.connect>> | null = null;
+    let closed = false;
+    let starting = false;
+
+    const safeSend = (payload: Record<string, unknown>) => {
+      if (!closed && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify(payload));
+      }
+    };
+
+    clientWs.on('message', async (raw) => {
+      if (closed) return;
+      try {
+        const msg = JSON.parse(raw.toString()) as {
+          type?: string;
+          audio?: string;
+          text?: string;
+          voiceName?: string;
+          systemInstruction?: string;
+        };
+
+        if (msg.type === 'start') {
+          if (liveSession || starting) return;
+          if (!process.env.GEMINI_API_KEY) {
+            safeSend({ type: 'error', message: 'GEMINI_API_KEY is not configured in server secrets.' });
+            return;
+          }
+          starting = true;
+          const voiceName = VALID_LIVE_VOICES.has(String(msg.voiceName || ''))
+            ? String(msg.voiceName)
+            : 'Zephyr';
+          const systemInstruction =
+            String(msg.systemInstruction || '').trim().slice(0, 2500) ||
+            'You are StudyTrack AI, a friendly, concise real-time voice tutor helping a college student study AI, coding, math, and coursework. Keep spoken answers clear, encouraging, and conversational.';
+
+          try {
+            const session = await ai.live.connect({
+              model: 'gemini-3.8-live',
+              config: {
+                responseModalities: [Modality.AUDIO],
+                speechConfig: {
+                  voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                },
+                inputAudioTranscription: {},
+                outputAudioTranscription: {},
+                systemInstruction,
+              },
+              callbacks: {
+                onmessage: (message: LiveServerMessage) => {
+                  const content = message.serverContent;
+                  if (content?.inputTranscription?.text) {
+                    safeSend({
+                      type: 'inputTranscript',
+                      text: content.inputTranscription.text,
+                    });
+                  }
+                  if (content?.outputTranscription?.text) {
+                    safeSend({
+                      type: 'outputTranscript',
+                      text: content.outputTranscription.text,
+                    });
+                  }
+                  for (const part of content?.modelTurn?.parts ?? []) {
+                    if (part.inlineData?.data) {
+                      safeSend({
+                        type: 'audio',
+                        data: part.inlineData.data,
+                        mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000',
+                      });
+                    }
+                  }
+                  if (content?.interrupted) {
+                    safeSend({ type: 'interrupted' });
+                  }
+                  if (content?.turnComplete) {
+                    safeSend({ type: 'turnComplete' });
+                  }
+                },
+                onerror: (err: unknown) => {
+                  if (!liveSession) return;
+                  const gErr = extractGeminiError(err);
+                  safeSend({ type: 'error', message: gErr.message });
+                },
+                onclose: () => {
+                  if (!liveSession) return;
+                  liveSession = null;
+                  safeSend({ type: 'closed' });
+                },
+              },
+            });
+
+            if (closed) {
+              session.close();
+              return;
+            }
+            liveSession = session;
+            starting = false;
+            safeSend({ type: 'ready', model: 'gemini-3.8-live', voiceName });
+          } catch (err) {
+            starting = false;
+            const gErr = extractGeminiError(err);
+            safeSend({ type: 'error', message: gErr.message });
+          }
+          return;
+        }
+
+        if (msg.type === 'audio' && msg.audio && liveSession) {
+          liveSession.sendRealtimeInput({
+            audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
+          });
+          return;
+        }
+
+        if (msg.type === 'text' && msg.text && liveSession) {
+          liveSession.sendRealtimeInput({ text: String(msg.text).slice(0, 2000) });
+          return;
+        }
+
+        if (msg.type === 'stop') {
+          if (liveSession) {
+            liveSession.close();
+            liveSession = null;
+          }
+          safeSend({ type: 'closed' });
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : 'Live session message error.';
+        safeSend({ type: 'error', message: errMsg });
+      }
+    });
+
+    clientWs.on('close', () => {
+      closed = true;
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch {
+          // ignore close race
+        }
+        liveSession = null;
+      }
+    });
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`StudyTrack AI server listening on http://0.0.0.0:${PORT}`);
   });
 }

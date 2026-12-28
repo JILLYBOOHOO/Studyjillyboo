@@ -8,6 +8,7 @@ import {
   Mic,
   Moon,
   MousePointer2,
+  Navigation,
   Puzzle,
   SlidersHorizontal,
   Sparkles,
@@ -24,6 +25,7 @@ import type { SessionCheckpoint } from '../lib/draftPersistence';
 import { useAccessibility } from './AccessibilityContext';
 import { Tooltip } from './InfoTooltip';
 import { NetworkAndResumeControls } from './PWAInstallAndStatus';
+import { PomodoroRewardWidget } from './PomodoroRewardWidget';
 
 interface AccessibilityBarProps {
   courses: Course[];
@@ -35,6 +37,7 @@ interface AccessibilityBarProps {
   onOpenLibraryNotes?: () => void;
   onOpenExtensionHub?: () => void;
   onStartTour?: () => void;
+  onCompleteFocusSprint?: (minutes: number) => void;
 }
 
 export function AccessibilityBar({
@@ -47,6 +50,7 @@ export function AccessibilityBar({
   onOpenLibraryNotes,
   onOpenExtensionHub,
   onStartTour,
+  onCompleteFocusSprint,
 }: AccessibilityBarProps) {
   const {
     talkBackEnabled,
@@ -54,7 +58,14 @@ export function AccessibilityBar({
     highContrast,
     setHighContrast,
     largeText,
-    setLargeText,
+    textScale,
+    setTextScale,
+    dyslexiaFriendly,
+    setDyslexiaFriendly,
+    simplifiedFocusMode,
+    setSimplifiedFocusMode,
+    reducedMotion,
+    setReducedMotion,
     colorMode,
     toggleColorMode,
     sciFiMode,
@@ -73,6 +84,13 @@ export function AccessibilityBar({
     stopSpeaking,
     shortcutsOpen,
     setShortcutsOpen,
+    voiceNavSupported,
+    voiceNavEnabled,
+    setVoiceNavEnabled,
+    voiceDictationActive,
+    triggerVoiceInputForFocused,
+    voiceTranscript,
+    lastVoiceCommandFeedback,
   } = useAccessibility();
 
   const [recording, setRecording] = useState(false);
@@ -233,25 +251,34 @@ export function AccessibilityBar({
     void speak(summaryText, { hd: true });
   };
 
-  const activeA11yCount = [talkBackEnabled, highContrast, largeText, isSpeaking].filter(Boolean).length;
+  const activeA11yCount = [
+    talkBackEnabled,
+    highContrast,
+    largeText || Math.abs(textScale - 1) > 0.01,
+    dyslexiaFriendly,
+    simplifiedFocusMode,
+    reducedMotion,
+    voiceNavEnabled,
+    isSpeaking,
+  ].filter(Boolean).length;
 
   return (
     <>
       <section
-        aria-label="Compact Quick Tools, Theme Studio, Guided Tour, and Accessibility Bar"
+        aria-label="Compact Quick Tools, Theme Studio, Voice Navigation, Guided Tour, and Accessibility Bar"
         className={`border-b transition-colors relative z-20 ${
           colorMode === 'dark'
             ? 'bg-slate-950/92 text-slate-100 border-cyan-500/20'
             : 'bg-slate-900 text-slate-100 border-slate-800'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-1.5 flex items-center justify-between gap-2 text-xs">
-          {/* Left Compact Cluster: Mode, Theme Studio, Guided Tour */}
-          <div className="flex items-center gap-1.5 min-w-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-xs">
+          {/* Left Compact Cluster: Mode, Theme Studio, Guided Tour, Voice Nav */}
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <Tooltip
               placement="bottom"
               title="Color Theme (Alt+D)"
-              content="Switch instantly between dark cyber HUD mode and crisp daylight mode."
+              content="Switch instantly between dark mode and crisp daylight light mode."
             >
               <button
                 type="button"
@@ -271,15 +298,15 @@ export function AccessibilityBar({
 
             <Tooltip
               placement="bottom"
-              title="Theme Studio"
-              content="Customize neon colors, gradients, glassmorphism, neomorphism, or background images & videos."
+              title="Theme & WCAG Studio"
+              content="Firefox Color-style builder with live WCAG contrast checker, wallpapers, custom colors, and accessible fonts."
             >
               <button
                 type="button"
                 data-tour="theme-studio-btn"
                 onClick={() => setThemeEditorOpen(!themeEditorOpen)}
                 aria-pressed={themeEditorOpen}
-                aria-label="Open Theme and Backdrop Studio"
+                aria-label="Open Theme and WCAG Color Studio"
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors border whitespace-nowrap shrink-0 ${
                   themeEditorOpen
                     ? 'bg-cyan-500 text-slate-950 border-cyan-300'
@@ -295,7 +322,7 @@ export function AccessibilityBar({
               <Tooltip
                 placement="bottom"
                 title="Interactive Guided Tour"
-                content="Take a step-by-step interactive walkthrough that highlights every major tool in the app."
+                content="Take a step-by-step walkthrough highlighting every tool, voice control, and accessibility option."
               >
                 <button
                   type="button"
@@ -308,15 +335,50 @@ export function AccessibilityBar({
                 </button>
               </Tooltip>
             )}
+
+            <Tooltip
+              placement="bottom"
+              title="Hands-Free Voice Navigation (Alt+N)"
+              content="Navigate pages, switch dark/light mode, adjust text size, scroll, or dictate into any text box by speaking."
+            >
+              <button
+                type="button"
+                data-tour="voice-nav-btn"
+                onClick={() => setVoiceNavEnabled(!voiceNavEnabled)}
+                aria-pressed={voiceNavEnabled}
+                aria-label={
+                  voiceNavEnabled
+                    ? 'Turn off hands-free voice navigation (Alt+N)'
+                    : 'Turn on hands-free voice navigation (Alt+N)'
+                }
+                disabled={!voiceNavSupported}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                  voiceNavEnabled
+                    ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                    : 'bg-slate-800/90 text-slate-200 border-slate-700 hover:bg-slate-700'
+                }`}
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{voiceNavEnabled ? 'Voice Nav: On' : 'Voice Nav'}</span>
+                <span className="sm:hidden">{voiceNavEnabled ? 'Listening' : 'Voice'}</span>
+              </button>
+            </Tooltip>
           </div>
 
-          {/* Right Compact Cluster: Offline/2G + Resume + Install PWA + Voice Note + Tools */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Right Compact Cluster: Offline/2G + Resume + Install PWA + Voice Note + Accessibility Tools */}
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {onResumeCheckpoint && onJumpToTab && (
               <NetworkAndResumeControls
                 checkpoint={checkpoint}
                 onResumeCheckpoint={onResumeCheckpoint}
                 onJumpToTab={onJumpToTab}
+              />
+            )}
+
+            {onJumpToTab && (
+              <PomodoroRewardWidget
+                onJumpToShorts={() => onJumpToTab('tutor', 'shorts')}
+                onCompleteSprint={onCompleteFocusSprint}
               />
             )}
 
@@ -345,7 +407,7 @@ export function AccessibilityBar({
                   ) : (
                     <Mic className="w-3.5 h-3.5" />
                   )}
-                  <span className="hidden xs:inline sm:inline">
+                  <span className="hidden sm:inline">
                     {transcribing
                       ? 'Saving...'
                       : recording
@@ -360,14 +422,15 @@ export function AccessibilityBar({
             <div ref={toolsMenuRef} className="relative">
               <Tooltip
                 placement="bottom"
-                title="Accessibility & Extra Tools"
-                content="TalkBack reader, Read Page aloud, High Contrast, Text Size, Sci-Fi FX, Cursor, Chrome Extension & Shortcuts."
+                title="Accessibility, Text Size & Voice Tools"
+                content="Adjustable text size, TalkBack reader, Read Page aloud, Voice Input, High Contrast, Easy-Read, Switch Focus & Shortcuts."
               >
                 <button
                   type="button"
+                  data-tour="a11y-tools-btn"
                   onClick={() => setToolsMenuOpen((v) => !v)}
                   aria-expanded={toolsMenuOpen}
-                  aria-label="Open Accessibility and Extra Tools menu"
+                  aria-label="Open Accessibility, Text Size, and Voice Tools menu"
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors whitespace-nowrap shrink-0 ${
                     toolsMenuOpen || activeA11yCount > 0
                       ? 'bg-slate-800 text-cyan-200 border-cyan-400/50'
@@ -389,25 +452,71 @@ export function AccessibilityBar({
 
               {toolsMenuOpen && (
                 <div
-                  role="menu"
-                  aria-label="Accessibility and visual tools"
-                  className="absolute right-0 mt-2 w-72 sm:w-80 rounded-xl bg-slate-950/96 border border-cyan-500/35 shadow-2xl p-3 space-y-2.5 backdrop-blur-xl z-50 text-slate-100"
+                  role="dialog"
+                  aria-label="Accessibility, Text Scaling, and Voice Input Controls"
+                  className="fixed sm:absolute right-2 sm:right-0 left-2 sm:left-auto mt-2 sm:w-80 rounded-xl bg-slate-950/98 border border-cyan-500/40 shadow-2xl p-3.5 space-y-3 backdrop-blur-xl z-50 text-slate-100 max-h-[82vh] overflow-y-auto"
                 >
                   <div className="flex items-center justify-between pb-1.5 border-b border-slate-800">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-                      Accessibility &amp; Visual FX
+                      Accessibility &amp; Assistive Controls
                     </span>
                     <button
                       type="button"
                       onClick={() => setToolsMenuOpen(false)}
-                      aria-label="Close tools menu"
+                      aria-label="Close accessibility tools menu"
                       className="p-1 rounded text-slate-400 hover:text-white"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  {/* Voice & Reading Controls */}
+                  {/* Adjustable Text Size Slider */}
+                  <div className="space-y-1.5 p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-200 inline-flex items-center gap-1">
+                        <TypeIcon className="w-3.5 h-3.5 text-cyan-400" />
+                        Text Size ({Math.round(textScale * 100)}%)
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setTextScale(textScale - 0.05)}
+                          aria-label="Decrease text size"
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold"
+                        >
+                          A-
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTextScale(1)}
+                          aria-label="Reset text size to default 100%"
+                          className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px]"
+                        >
+                          100%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTextScale(textScale + 0.05)}
+                          aria-label="Increase text size"
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold"
+                        >
+                          A+
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={85}
+                      max={150}
+                      step={5}
+                      value={Math.round(textScale * 100)}
+                      onChange={(e) => setTextScale(Number(e.target.value) / 100)}
+                      aria-label="Text size percentage slider"
+                      className="w-full accent-cyan-400"
+                    />
+                  </div>
+
+                  {/* Voice, TalkBack & Dictation Controls */}
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -438,24 +547,58 @@ export function AccessibilityBar({
                       )}
                       {isSpeaking ? 'Stop Audio' : 'Read Page'}
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setVoiceNavEnabled(!voiceNavEnabled)}
+                      aria-pressed={voiceNavEnabled}
+                      disabled={!voiceNavSupported}
+                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg font-medium text-xs transition-colors disabled:opacity-50 ${
+                        voiceNavEnabled
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'bg-slate-800/90 text-slate-100 hover:bg-slate-700'
+                      }`}
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      Voice Nav: {voiceNavEnabled ? 'On' : 'Off'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsMenuOpen(false);
+                        triggerVoiceInputForFocused();
+                      }}
+                      disabled={!voiceNavSupported}
+                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg font-medium text-xs transition-colors disabled:opacity-50 ${
+                        voiceDictationActive
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-slate-800/90 text-slate-100 hover:bg-slate-700'
+                      }`}
+                    >
+                      <Mic className="w-3.5 h-3.5" />
+                      {voiceDictationActive ? 'Listening...' : 'Voice Input'}
+                    </button>
                   </div>
 
                   {/* Speech Speed */}
-                  <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
-                    <span className="text-slate-300">Speech Speed</span>
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+                    <span className="text-slate-300">Read-Aloud Speed</span>
                     <select
                       aria-label="Speech playback rate"
                       value={speechRate}
                       onChange={(e) => setSpeechRate(Number(e.target.value))}
                       className="bg-slate-800 text-slate-100 border border-slate-700 rounded px-2 py-0.5 text-xs"
                     >
+                      <option value={0.75}>0.75x Very Clear</option>
                       <option value={0.85}>0.85x Slow</option>
                       <option value={1}>1.0x Normal</option>
                       <option value={1.25}>1.25x Fast</option>
+                      <option value={1.5}>1.5x Express</option>
                     </select>
                   </label>
 
-                  {/* Display & Motion Toggles */}
+                  {/* Display & Motor/Cognitive Toggles */}
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -472,25 +615,69 @@ export function AccessibilityBar({
                       }`}
                     >
                       <Contrast className="w-3.5 h-3.5" />
-                      Contrast
+                      High Contrast
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
-                        const next = !largeText;
-                        setLargeText(next);
-                        announce(next ? 'Large readable text enabled.' : 'Standard text size restored.');
+                        const next = !dyslexiaFriendly;
+                        setDyslexiaFriendly(next);
+                        announce(
+                          next
+                            ? 'Easy-read dyslexia spacing enabled.'
+                            : 'Standard text spacing restored.',
+                        );
                       }}
-                      aria-pressed={largeText}
+                      aria-pressed={dyslexiaFriendly}
                       className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg font-medium text-xs transition-colors ${
-                        largeText
-                          ? 'bg-blue-500 text-white'
+                        dyslexiaFriendly
+                          ? 'bg-emerald-500 text-slate-950'
                           : 'bg-slate-800/90 text-slate-100 hover:bg-slate-700'
                       }`}
                     >
                       <TypeIcon className="w-3.5 h-3.5" />
-                      Large Text
+                      Easy-Read
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !simplifiedFocusMode;
+                        setSimplifiedFocusMode(next);
+                        announce(
+                          next
+                            ? 'Simple view and big assistive touch targets enabled.'
+                            : 'Simple focus mode disabled.',
+                        );
+                      }}
+                      aria-pressed={simplifiedFocusMode}
+                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg font-medium text-xs transition-colors ${
+                        simplifiedFocusMode
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-slate-800/90 text-slate-100 hover:bg-slate-700'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      Simple Big UI
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !reducedMotion;
+                        setReducedMotion(next);
+                        announce(next ? 'Reduced motion enabled.' : 'Standard motion restored.');
+                      }}
+                      aria-pressed={reducedMotion}
+                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg font-medium text-xs transition-colors ${
+                        reducedMotion
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'bg-slate-800/90 text-slate-100 hover:bg-slate-700'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Reduce Motion
                     </button>
 
                     <button
@@ -498,7 +685,7 @@ export function AccessibilityBar({
                       onClick={() => {
                         const next = !sciFiMode;
                         setSciFiMode(next);
-                        announce(next ? 'Sci-Fi GSAP visual mode enabled.' : 'Minimal mode enabled.');
+                        announce(next ? 'Sci-Fi visual FX enabled.' : 'Minimal clean UI enabled.');
                       }}
                       aria-pressed={sciFiMode}
                       className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg font-medium text-xs transition-colors ${
@@ -508,7 +695,7 @@ export function AccessibilityBar({
                       }`}
                     >
                       <Sparkles className="w-3.5 h-3.5" />
-                      Sci-Fi FX
+                      Visual FX
                     </button>
 
                     <button
@@ -517,7 +704,7 @@ export function AccessibilityBar({
                         const next = !customCursorEnabled;
                         setCustomCursorEnabled(next);
                         announce(
-                          next ? 'Custom metallic gold cursor enabled.' : 'Standard OS cursor restored.',
+                          next ? 'Custom reticle cursor enabled.' : 'Standard OS cursor restored.',
                         );
                       }}
                       aria-pressed={customCursorEnabled}
@@ -566,6 +753,43 @@ export function AccessibilityBar({
           </div>
         </div>
 
+        {/* Live Voice Navigation Transcript & Feedback Strip */}
+        {voiceNavEnabled && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="max-w-7xl mx-auto px-3 sm:px-6 pb-2 pt-0.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 font-semibold shrink-0">
+                <Mic className="w-3 h-3" />
+                Voice Nav Active
+              </span>
+              <span className="text-slate-200 truncate">
+                {voiceTranscript
+                  ? `Heard: "${voiceTranscript}"`
+                  : lastVoiceCommandFeedback || 'Say "Open Library", "Dark mode", "Larger text", "Dictate ...", or "Read page"'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={triggerVoiceInputForFocused}
+                className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 hover:bg-cyan-500/30 font-medium"
+              >
+                Dictate Field (Alt+M)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoiceNavEnabled(false)}
+                className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white"
+              >
+                Stop Listening
+              </button>
+            </div>
+          </div>
+        )}
+
         {(voiceNoteStatus || (talkBackEnabled && liveAnnouncement)) && (
           <div className="max-w-7xl mx-auto px-3 sm:px-6 pb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
             <span className="truncate">
@@ -590,11 +814,14 @@ export function AccessibilityBar({
           role="dialog"
           aria-modal="true"
           aria-labelledby="wcag-shortcuts-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShortcutsOpen(false);
+          }}
         >
-          <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4">
+          <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4 max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between gap-3">
               <h2 id="wcag-shortcuts-title" className="text-base font-bold text-slate-900 dark:text-white">
-                WCAG Keyboard Navigation, Theme &amp; TalkBack Guide
+                Keyboard Navigation, Voice Control &amp; TalkBack Guide
               </h2>
               <button
                 type="button"
@@ -608,49 +835,67 @@ export function AccessibilityBar({
             <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-300">
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
                 <span>Move across interactive buttons &amp; inputs</span>
-                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs">
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Tab / Shift+Tab
                 </kbd>
               </li>
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
                 <span>Switch top navigation tabs</span>
-                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs">
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Alt + 1 .. 7
                 </kbd>
               </li>
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                <span>Toggle Hands-Free Voice Navigation</span>
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
+                  Alt + N
+                </kbd>
+              </li>
+              <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                <span>Voice Input (Dictate into focused text box)</span>
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
+                  Alt + M
+                </kbd>
+              </li>
+              <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
+                <span>Increase / Decrease Text Size (85%–150%)</span>
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
+                  Alt + + / -
+                </kbd>
+              </li>
+              <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
                 <span>Switch Dark / Light Mode</span>
-                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs">
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Alt + D
                 </kbd>
               </li>
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
                 <span>Toggle TalkBack Focus Reader</span>
-                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs">
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Alt + T
                 </kbd>
               </li>
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
-                <span>Start / Stop Voice-to-Note Recording</span>
-                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs">
+                <span>Record Voice Note to Library</span>
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Alt + V
                 </kbd>
               </li>
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
                 <span>Toggle High Contrast Mode</span>
-                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs">
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Alt + C
                 </kbd>
               </li>
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
-                <span>Exit Code Editor / Stop Speech</span>
-                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs">
+                <span>Close Active Dialog / Stop Speech</span>
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Escape
                 </kbd>
               </li>
               <li className="flex justify-between gap-4">
-                <span>Inspect 3D Modules in Visual Lab</span>
-                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs">
+                <span>Inspect 3D Modules / Step Through Tour</span>
+                <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Arrow Left / Right
                 </kbd>
               </li>

@@ -138,6 +138,72 @@ html.wcag-large-text {
   font-size: 112.5%;
 }
 
+/* Easy-Read / Dyslexia Spacing Mode */
+html.wcag-dyslexia-mode body {
+  letter-spacing: 0.035em;
+  word-spacing: 0.12em;
+  line-height: 1.75;
+}
+
+html.wcag-dyslexia-mode p,
+html.wcag-dyslexia-mode li {
+  line-height: 1.78;
+}
+
+html.wcag-reduced-motion *,
+html.wcag-reduced-motion *::before,
+html.wcag-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Assistive Switch-Scanning & Simplified Focus Mode */
+html.wcag-focus-mode *,
+html.wcag-focus-mode *::before,
+html.wcag-focus-mode *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.05s !important;
+}
+
+html.wcag-focus-mode main button,
+html.wcag-focus-mode main a,
+html.wcag-focus-mode main select,
+html.wcag-focus-mode main input[type="checkbox"] {
+  min-height: 44px;
+}
+
+html.wcag-focus-mode *:focus-visible {
+  outline: 4px solid #f59e0b !important;
+  outline-offset: 3px !important;
+}
+
+/* Firefox Color-style Custom Palette Override (WCAG Contrast Checked) */
+html[data-custom-palette="on"]:not(.wcag-high-contrast) body {
+  color: var(--theme-text-color);
+}
+
+html[data-custom-palette="on"]:not(.wcag-high-contrast) main .bg-white,
+html[data-custom-palette="on"]:not(.wcag-high-contrast) header.glass-surface {
+  background-color: rgba(var(--theme-surface-rgb), var(--theme-glass-opacity, 0.9)) !important;
+  color: var(--theme-text-color) !important;
+  border-color: rgba(var(--theme-accent-rgb), 0.35) !important;
+}
+
+html[data-custom-palette="on"]:not(.wcag-high-contrast) main h1,
+html[data-custom-palette="on"]:not(.wcag-high-contrast) main h2,
+html[data-custom-palette="on"]:not(.wcag-high-contrast) main h3,
+html[data-custom-palette="on"]:not(.wcag-high-contrast) main .text-slate-900,
+html[data-custom-palette="on"]:not(.wcag-high-contrast) main .text-slate-800 {
+  color: var(--theme-text-color) !important;
+}
+
+html[data-custom-palette="on"]:not(.wcag-high-contrast) main .text-blue-700,
+html[data-custom-palette="on"]:not(.wcag-high-contrast) main .text-cyan-600 {
+  color: var(--theme-accent-color) !important;
+}
+
 /* ============================================================
    DYNAMIC FUTURISTIC ANIMATIONS & BACKGROUND LAYERS
    ============================================================ */
@@ -661,6 +727,21 @@ html[data-font-theme="cyber_mono"] {
   --font-sans: "JetBrains Mono", ui-monospace, monospace;
 }
 
+html[data-font-theme="atkinson_easy"] {
+  --font-display: "Atkinson Hyperlegible", system-ui, sans-serif;
+  --font-sans: "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+
+html[data-font-theme="lexend_clear"] {
+  --font-display: "Lexend", system-ui, sans-serif;
+  --font-sans: "Lexend", system-ui, sans-serif;
+}
+
+html[data-font-theme="editorial_serif"] {
+  --font-display: "Merriweather", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+}
+
 /* Classic Lined Spiral Notebook Paper Backdrop */
 .notebook-paper-bg {
   background-color: #fffdf7;
@@ -705,4 +786,62 @@ html.low-data-mode main .bg-white {
   -webkit-backdrop-filter: none !important;
 }
 
+/* ============================================================
+   PDF.JS TEXT LAYER OVERLAY (INLINE ANNOTATION SELECTION)
+   ============================================================ */
+.pdf-annotator-page .textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: transparent;
+  z-index: 2;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pdf-annotator-page .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.pdf-annotator-page .textLayer > :not(.markedContent),
+.pdf-annotator-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-annotator-page .textLayer .markedContent {
+  display: contents;
+}
+
+.pdf-annotator-page .textLayer ::selection {
+  background: rgba(37, 99, 235, 0.28);
+}
+
+.pdf-annotator-page.is-sticky-mode .textLayer,
+.pdf-annotator-page.is-sticky-mode .textLayer :is(span, br) {
+  cursor: crosshair;
+  pointer-events: none;
+  user-select: none;
+}
 

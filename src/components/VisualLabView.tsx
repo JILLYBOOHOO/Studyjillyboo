@@ -36,14 +36,16 @@ import type {
 import { useAccessibility } from './AccessibilityContext';
 import { Google3DModelViewer } from './Google3DModelViewer';
 import { TiltCard3D } from './TiltCard3D';
+import { ThreeStudioScene } from './ThreeStudioScene';
 import { VisualizeAnythingStudio } from './VisualizeAnythingStudio';
+import { safeFetchJson } from '../lib/safeFetchJson';
 import {
   THREE_SCENE_PRESETS,
   type ThreeScenePresetId,
   VisualThreeScene,
 } from './VisualThreeScene';
 
-type LabSection = 'visualize' | 'code' | 'three' | 'google3d' | 'github';
+type LabSection = 'visualize' | 'studio3d' | 'code' | 'three' | 'google3d' | 'github';
 type CodeLanguage = 'html' | 'javascript' | 'python';
 
 interface VisualStep {
@@ -489,7 +491,7 @@ export function VisualLabView({
     setAssistError(null);
     announce(`Running AI visual code assistant: ${action.replace('_', ' ')}`);
     try {
-      const resp = await fetch('/api/code/assist', {
+      const { ok, data } = await safeFetchJson<CodeAssistResult>('/api/code/assist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -500,8 +502,7 @@ export function VisualLabView({
           githubContext: repoInfo ? `${repoInfo.owner}/${repoInfo.repo}@${repoInfo.branch}` : '',
         }),
       });
-      const data = (await resp.json()) as CodeAssistResult & { error?: string };
-      if (!resp.ok) throw new Error(data.error || 'AI Code Assistant failed.');
+      if (!ok) throw new Error(data.error || 'AI Code Assistant failed.');
 
       setAssistResult(data);
       if ((action === 'generate' || action === 'debug' || action === 'refactor') && data.suggestedCode) {
@@ -811,6 +812,7 @@ export function VisualLabView({
 
   const tabItems: Array<{ id: LabSection; label: string; icon: typeof Code2 }> = [
     { id: 'visualize', label: 'Visualize Anything & 3D Twin', icon: Sparkles },
+    { id: 'studio3d', label: 'Three.js Studio 3D PBR', icon: Box },
     { id: 'code', label: 'Code & Live Preview', icon: Code2 },
     { id: 'three', label: '3D / WebXR VR & AR', icon: Glasses },
     { id: 'google3d', label: 'Google 3D & .GLB AR', icon: Box },
@@ -919,6 +921,9 @@ export function VisualLabView({
           }}
         />
       )}
+
+      {/* SECTION 0B: THREE.JS STUDIO PBR PROCEDURAL 3D SCENES */}
+      {section === 'studio3d' && <ThreeStudioScene />}
 
       {/* SECTION 1: CODE EDITOR & LIVE VISUAL PREVIEW */}
       {section === 'code' && (

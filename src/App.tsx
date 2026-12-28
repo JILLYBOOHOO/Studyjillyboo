@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import type { User } from 'firebase/auth';
 import {
@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Smartphone,
+  Trophy,
   X,
 } from 'lucide-react';
 import { AppIcon } from './lib/customIcons';
@@ -55,23 +56,34 @@ import {
   clearAllUserData,
   clearTutorThreadDoc,
   createCourseDoc,
+  createDevResourceDoc,
   createLectureDoc,
   createMeetingDoc,
+  createModuleAnnotationDoc,
   createModuleDoc,
   createProgressReportDoc,
   createQuizDoc,
   createSmartNoteDoc,
   createSprintDoc,
+  createStudyRoadmapDoc,
   createStudySetDoc,
+  createStudyShortsBatchDoc,
   createTaskDoc,
+  createVoiceLessonDoc,
   deleteCourseDoc,
+  deleteDevResourceDoc,
   deleteLectureDoc,
   deleteMeetingDoc,
+  deleteMistakeDoc,
+  deleteModuleAnnotationDoc,
   deleteModuleDoc,
   deleteQuizDoc,
   deleteSmartNoteDoc,
+  deleteStudyRoadmapDoc,
   deleteStudySetDoc,
+  deleteStudyShortDoc,
   deleteTaskDoc,
+  deleteVoiceLessonDoc,
   ensureUserProfileAndSeed,
   saveTutorThreadMessagesDoc,
   seedStarterWorkspace,
@@ -80,14 +92,27 @@ import {
   updateLectureActionsDoc,
   updateLectureOrganizationDoc,
   updateMeetingActionsDoc,
+  updateMistakeDoc,
+  updateModuleAnnotationDoc,
   updateModuleOrganizationDoc,
   updateQuizProgressDoc,
   updateSmartNoteDoc,
   updateSprintStepsDoc,
+  updateStudyRoadmapDoc,
   updateStudySetDoc,
   updateTaskScheduleDoc,
   updateTaskStatusDoc,
+  updateVoiceLessonDoc,
+  upsertGamificationDoc,
+  upsertMistakeDoc,
+  upsertUserPreferencesDoc,
 } from './lib/firestoreStore';
+import {
+  buildApplyFreezeYesterdayState,
+  buildNextGamificationState,
+  buildStreakFreezePurchaseState,
+  computeGamificationSnapshot,
+} from './lib/gamificationEngine';
 import {
   clearAccessToken,
   formatGoogleAuthError,
@@ -103,19 +128,35 @@ import type {
   ClassworkItem,
   ClassworkStatus,
   Course,
+  DevResourceItem,
   EmailMessageSummary,
+  GamificationActivitySource,
+  GamificationProfile,
   InteractiveQuiz,
   LectureAnalysis,
   LinkedMaterialRef,
   MeetingRecord,
+  MistakeSourceMode,
+  MistakeVaultItem,
+  ModuleAnnotation,
   ModuleGuide,
   ProgressReport,
   SmartClipAnalysis,
   SmartNoteCard,
+  StudyRoadmap,
   StudySetRecord,
+  StudyShortItem,
   TutorCitation,
   TutorThread,
+  UserStudyPreferences,
+  VoiceLessonSession,
 } from './types';
+import {
+  loadCachedUserPreferences,
+  sanitizeUserPreferences,
+  saveCachedUserPreferences,
+  serializePrefsComparable,
+} from './lib/userPreferences';
 
 type ActiveTab = 'overview' | 'classwork' | 'library' | 'tutor' | 'studio' | 'meetings' | 'workspace';
 
@@ -158,7 +199,22 @@ const NAV_ITEMS: Array<{ id: ActiveTab; label: string; tip: string }> = [
 ];
 
 function StudyTrackWorkspace() {
-  const { sciFiMode } = useAccessibility();
+  const {
+    sciFiMode,
+    announce,
+    speak,
+    dyslexiaFriendly,
+    simplifiedFocusMode,
+    talkBackEnabled,
+    highContrast,
+    colorMode,
+    themeConfig,
+    textScale,
+    speechRate,
+    reducedMotion,
+    hydrateAccessibilityPreferences,
+    registerVoiceActions,
+  } = useAccessibility();
   const mainContentRef = useRef<HTMLElement | null>(null);
   const orbIconRef = useRef<HTMLSpanElement | null>(null);
 
@@ -202,21 +258,33 @@ function StudyTrackWorkspace() {
     }
     if (
       tab === 'workspace' &&
-      (subTab === 'schedule' || subTab === 'gmail' || subTab === 'calendar' || subTab === 'docs')
+      (subTab === 'schedule' ||
+        subTab === 'gmail' ||
+        subTab === 'calendar' ||
+        subTab === 'docs' ||
+        subTab === 'integrations')
     ) {
       setWorkspaceSubTab(subTab);
     } else if (
       tab === 'tutor' &&
-      (subTab === 'studysets' ||
+      (subTab === 'shorts' ||
+        subTab === 'studysets' ||
+        subTab === 'audio' ||
+        subTab === 'roadmap' ||
         subTab === 'qa' ||
+        subTab === 'live' ||
         subTab === 'socratic' ||
         subTab === 'quiz' ||
-        subTab === 'studio')
+        subTab === 'studio' ||
+        subTab === 'mistakes' ||
+        subTab === 'bossrush' ||
+        subTab === 'duels')
     ) {
       setTutorSubTab(subTab);
     } else if (
       tab === 'library' &&
       (subTab === 'materials' ||
+        subTab === 'resources' ||
         subTab === 'video' ||
         subTab === 'snip' ||
         subTab === 'notebook' ||
@@ -278,6 +346,63 @@ function StudyTrackWorkspace() {
   const [notes, setNotes] = useState<SmartNoteCard[]>([]);
   const [meetings, setMeetings] = useState<MeetingRecord[]>([]);
   const [studySets, setStudySets] = useState<StudySetRecord[]>([]);
+  const [moduleAnnotations, setModuleAnnotations] = useState<ModuleAnnotation[]>([]);
+  const [voiceSessions, setVoiceSessions] = useState<VoiceLessonSession[]>([]);
+  const [devResources, setDevResources] = useState<DevResourceItem[]>([]);
+  const [gamificationProfile, setGamificationProfile] = useState<GamificationProfile | null>(null);
+  const [studyRoadmaps, setStudyRoadmaps] = useState<StudyRoadmap[]>([]);
+  const [mistakes, setMistakes] = useState<MistakeVaultItem[]>([]);
+  const [savedStudyShorts, setSavedStudyShorts] = useState<StudyShortItem[]>([]);
+  const [userPreferences, setUserPreferences] = useState<UserStudyPreferences>(() =>
+    loadCachedUserPreferences(),
+  );
+  const [pendingDuelId, setPendingDuelId] = useState<string | null>(null);
+  const [badgeToast, setBadgeToast] = useState<{
+    title: string;
+    xp: number;
+    badges: string[];
+  } | null>(null);
+
+  const userPrefsRef = useRef<UserStudyPreferences>(userPreferences);
+  useEffect(() => {
+    userPrefsRef.current = userPreferences;
+  }, [userPreferences]);
+  const hydratedPrefsUidRef = useRef<string | null>(null);
+  const lastSavedPrefsHashRef = useRef<string>('');
+  const prefsWriteTimerRef = useRef<number | null>(null);
+
+  const updateUserPreferences = useCallback(
+    (partial: Partial<UserStudyPreferences>) => {
+      const merged = sanitizeUserPreferences({
+        ...userPrefsRef.current,
+        ...partial,
+      });
+      const nextHash = serializePrefsComparable(merged);
+      const currentHash = serializePrefsComparable(userPrefsRef.current);
+      if (nextHash === currentHash && lastSavedPrefsHashRef.current === nextHash) {
+        return;
+      }
+
+      userPrefsRef.current = merged;
+      setUserPreferences(merged);
+      saveCachedUserPreferences(merged);
+
+      if (!user || nextHash === lastSavedPrefsHashRef.current) return;
+      if (prefsWriteTimerRef.current) window.clearTimeout(prefsWriteTimerRef.current);
+      const targetUid = user.uid;
+      prefsWriteTimerRef.current = window.setTimeout(() => {
+        lastSavedPrefsHashRef.current = nextHash;
+        void upsertUserPreferencesDoc(targetUid, merged).catch(() => {});
+      }, 750);
+    },
+    [user],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (prefsWriteTimerRef.current) window.clearTimeout(prefsWriteTimerRef.current);
+    };
+  }, []);
 
   const qaThread = tutorThreads.find((t) => t.mode === 'qa') || null;
   const socraticThread = tutorThreads.find((t) => t.mode === 'socratic') || null;
@@ -301,6 +426,11 @@ function StudyTrackWorkspace() {
     materialId?: string;
     topicFocus?: string;
   } | null>(null);
+  const [pendingAudioLesson, setPendingAudioLesson] = useState<{
+    courseCode?: string;
+    topic: string;
+  } | null>(null);
+  const [pendingResourceQuery, setPendingResourceQuery] = useState<string>('');
   const [latestExtensionClip, setLatestExtensionClip] = useState<SmartClipAnalysis | null>(null);
 
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
@@ -316,6 +446,184 @@ function StudyTrackWorkspace() {
     socraticThreadIdRef.current = socraticThread?.id || null;
   }, [socraticThread?.id]);
 
+  const gamificationProfileRef = useRef<GamificationProfile | null>(null);
+  useEffect(() => {
+    gamificationProfileRef.current = gamificationProfile;
+  }, [gamificationProfile]);
+
+  const workspaceMetricsRef = useRef({
+    lectures,
+    modules,
+    notes,
+    moduleAnnotations,
+    devResources,
+    meetings,
+    quizzes,
+    tutorThreads,
+    studySets,
+    voiceSessions,
+    studyRoadmaps,
+  });
+  useEffect(() => {
+    workspaceMetricsRef.current = {
+      lectures,
+      modules,
+      notes,
+      moduleAnnotations,
+      devResources,
+      meetings,
+      quizzes,
+      tutorThreads,
+      studySets,
+      voiceSessions,
+      studyRoadmaps,
+    };
+  }, [
+    lectures,
+    modules,
+    notes,
+    moduleAnnotations,
+    devResources,
+    meetings,
+    quizzes,
+    tutorThreads,
+    studySets,
+    voiceSessions,
+    studyRoadmaps,
+  ]);
+
+  const gamificationSnapshot = useMemo(
+    () =>
+      computeGamificationSnapshot({
+        profile: gamificationProfile,
+        lectures,
+        modules,
+        notes,
+        moduleAnnotations,
+        devResources,
+        meetings,
+        quizzes,
+        tutorThreads,
+        studySets,
+        voiceSessions,
+        studyRoadmaps,
+      }),
+    [
+      gamificationProfile,
+      lectures,
+      modules,
+      notes,
+      moduleAnnotations,
+      devResources,
+      meetings,
+      quizzes,
+      tutorThreads,
+      studySets,
+      voiceSessions,
+      studyRoadmaps,
+    ],
+  );
+
+  const recordStudyActivity = useCallback(
+    (source: GamificationActivitySource, label: string, xpEarned: number) => {
+      if (!user) return;
+      const currentProfile = gamificationProfileRef.current;
+      const projectedProfile: GamificationProfile = {
+        id: currentProfile?.id || 'main',
+        currentStreakDays: currentProfile?.currentStreakDays || 0,
+        longestStreakDays: currentProfile?.longestStreakDays || 0,
+        lastStudyDate: currentProfile?.lastStudyDate || '',
+        activeDates: currentProfile?.activeDates || [],
+        streakFreezes: currentProfile?.streakFreezes ?? 1,
+        freezeDates: currentProfile?.freezeDates || [],
+        totalXp: (currentProfile?.totalXp || 0) + xpEarned,
+        tutorActionsCount:
+          (currentProfile?.tutorActionsCount || 0) + (source === 'tutor' ? 1 : 0),
+        libraryActionsCount:
+          (currentProfile?.libraryActionsCount || 0) + (source === 'library' ? 1 : 0),
+        meetingActionsCount:
+          (currentProfile?.meetingActionsCount || 0) + (source === 'meetings' ? 1 : 0),
+        roadmapActionsCount:
+          (currentProfile?.roadmapActionsCount || 0) + (source === 'roadmap' ? 1 : 0),
+        accessibilityActionsCount:
+          (currentProfile?.accessibilityActionsCount || 0) +
+          (source === 'accessibility' ? 1 : 0),
+        unlockedBadges: currentProfile?.unlockedBadges || [],
+        recentEvents: currentProfile?.recentEvents || [],
+        createdAt: currentProfile?.createdAt || new Date().toISOString(),
+      };
+      const evaluated = computeGamificationSnapshot({
+        profile: projectedProfile,
+        ...workspaceMetricsRef.current,
+      });
+      const { nextState, newlyUnlockedTitles } = buildNextGamificationState(
+        currentProfile,
+        { source, label, xpEarned },
+        evaluated.badges,
+      );
+      gamificationProfileRef.current = {
+        ...projectedProfile,
+        ...nextState,
+      };
+      void upsertGamificationDoc(user.uid, nextState).catch(() => {});
+      if (newlyUnlockedTitles.length > 0) {
+        setBadgeToast({ title: label, xp: xpEarned, badges: newlyUnlockedTitles });
+        announce(
+          `Achievement unlocked: ${newlyUnlockedTitles.join(', ')}. Earned ${xpEarned} study XP.`,
+        );
+      }
+    },
+    [user, announce],
+  );
+
+  useEffect(() => {
+    if (!badgeToast) return;
+    const timer = window.setTimeout(() => setBadgeToast(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [badgeToast]);
+
+  const prevA11yRef = useRef<{
+    dyslexiaFriendly: boolean;
+    simplifiedFocusMode: boolean;
+    talkBackEnabled: boolean;
+    highContrast: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!user || workspaceLoading) {
+      prevA11yRef.current = {
+        dyslexiaFriendly,
+        simplifiedFocusMode,
+        talkBackEnabled,
+        highContrast,
+      };
+      return;
+    }
+    const prev = prevA11yRef.current;
+    prevA11yRef.current = {
+      dyslexiaFriendly,
+      simplifiedFocusMode,
+      talkBackEnabled,
+      highContrast,
+    };
+    if (!prev) return;
+    if (
+      (dyslexiaFriendly && !prev.dyslexiaFriendly) ||
+      (simplifiedFocusMode && !prev.simplifiedFocusMode) ||
+      (talkBackEnabled && !prev.talkBackEnabled) ||
+      (highContrast && !prev.highContrast)
+    ) {
+      recordStudyActivity('accessibility', 'Activated assistive learning accommodation', 15);
+    }
+  }, [
+    user,
+    workspaceLoading,
+    dyslexiaFriendly,
+    simplifiedFocusMode,
+    talkBackEnabled,
+    highContrast,
+    recordStudyActivity,
+  ]);
+
   useEffect(() => {
     const onTabShortcut = (e: KeyboardEvent) => {
       if (!e.altKey) return;
@@ -329,6 +637,26 @@ function StudyTrackWorkspace() {
     window.addEventListener('keydown', onTabShortcut);
     return () => window.removeEventListener('keydown', onTabShortcut);
   }, []);
+
+  useEffect(() => {
+    registerVoiceActions({
+      onNavigateTab: (tab, subTab) => handleJumpToTab(tab, subTab),
+      onOpenAddModal: () => setIsAddModalOpen(true),
+      onStartTour: () => setTourOpen(true),
+      onReadPage: () => {
+        const mainEl = document.getElementById('main-content');
+        const headings = Array.from(mainEl?.querySelectorAll('h1, h2') || [])
+          .map((h) => h.textContent?.trim())
+          .filter(Boolean)
+          .slice(0, 4);
+        const tabName = NAV_ITEMS.find((i) => i.id === activeTab)?.label || activeTab;
+        void speak(
+          `You are on ${tabName}. Sections include ${headings.join(', ') || 'your workspace'}.`,
+          { hd: false },
+        );
+      },
+    });
+  }, [activeTab, handleJumpToTab, registerVoiceActions, speak]);
 
   // Persist active workspace checkpoint & auto-restore typed field drafts on tab/sub-tab changes
   useEffect(() => {
@@ -515,6 +843,16 @@ function StudyTrackWorkspace() {
       setNotes([]);
       setMeetings([]);
       setStudySets([]);
+      setModuleAnnotations([]);
+      setVoiceSessions([]);
+      setDevResources([]);
+      setGamificationProfile(null);
+      setStudyRoadmaps([]);
+      setMistakes([]);
+      setSavedStudyShorts([]);
+      hydratedPrefsUidRef.current = null;
+      lastSavedPrefsHashRef.current = '';
+      setBadgeToast(null);
       qaThreadIdRef.current = null;
       socraticThreadIdRef.current = null;
       setEmails([]);
@@ -523,6 +861,8 @@ function StudyTrackWorkspace() {
       setPendingTutorPrompt(null);
       setPendingSocraticFocus(null);
       setPendingQuizRequest(null);
+      setPendingAudioLesson(null);
+      setPendingResourceQuery('');
       return;
     }
 
@@ -552,6 +892,55 @@ function StudyTrackWorkspace() {
           onNotes: setNotes,
           onMeetings: setMeetings,
           onStudySets: setStudySets,
+          onModuleAnnotations: setModuleAnnotations,
+          onVoiceLessons: setVoiceSessions,
+          onDevResources: setDevResources,
+          onGamification: setGamificationProfile,
+          onStudyRoadmaps: setStudyRoadmaps,
+          onMistakes: setMistakes,
+          onStudyShorts: setSavedStudyShorts,
+          onUserPreferences: (cloudPrefs) => {
+            if (!cloudPrefs) {
+              if (hydratedPrefsUidRef.current !== user.uid) {
+                hydratedPrefsUidRef.current = user.uid;
+                const seeded = sanitizeUserPreferences({
+                  ...userPrefsRef.current,
+                  colorMode,
+                  themePresetId: themeConfig.presetId,
+                  fontTheme: themeConfig.fontTheme,
+                  textScale,
+                  speechRate,
+                  dyslexiaFriendly,
+                  highContrast,
+                  simplifiedFocusMode,
+                  reducedMotion,
+                });
+                const hash = serializePrefsComparable(seeded);
+                lastSavedPrefsHashRef.current = hash;
+                userPrefsRef.current = seeded;
+                setUserPreferences(seeded);
+                saveCachedUserPreferences(seeded);
+                void upsertUserPreferencesDoc(user.uid, seeded).catch(() => {});
+              }
+              return;
+            }
+
+            const clean = sanitizeUserPreferences(cloudPrefs);
+            const cleanHash = serializePrefsComparable(clean);
+            if (hydratedPrefsUidRef.current !== user.uid) {
+              hydratedPrefsUidRef.current = user.uid;
+              lastSavedPrefsHashRef.current = cleanHash;
+              userPrefsRef.current = clean;
+              setUserPreferences(clean);
+              saveCachedUserPreferences(clean);
+              hydrateAccessibilityPreferences(clean);
+            } else if (cleanHash !== serializePrefsComparable(userPrefsRef.current)) {
+              lastSavedPrefsHashRef.current = cleanHash;
+              userPrefsRef.current = clean;
+              setUserPreferences(clean);
+              saveCachedUserPreferences(clean);
+            }
+          },
           onError: (err) => {
             setGlobalError(err.message);
             setWorkspaceLoading(false);
@@ -568,7 +957,36 @@ function StudyTrackWorkspace() {
       active = false;
       if (unsubWorkspace) unsubWorkspace();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
+
+  useEffect(() => {
+    if (!user || workspaceLoading || hydratedPrefsUidRef.current !== user.uid) return;
+    updateUserPreferences({
+      colorMode,
+      themePresetId: themeConfig.presetId,
+      fontTheme: themeConfig.fontTheme,
+      textScale,
+      speechRate,
+      dyslexiaFriendly,
+      highContrast,
+      simplifiedFocusMode,
+      reducedMotion,
+    });
+  }, [
+    user,
+    workspaceLoading,
+    colorMode,
+    themeConfig.presetId,
+    themeConfig.fontTheme,
+    textScale,
+    speechRate,
+    dyslexiaFriendly,
+    highContrast,
+    simplifiedFocusMode,
+    reducedMotion,
+    updateUserPreferences,
+  ]);
 
   // Listen for live clips from the StudyTrack Chrome Extension & ?clip= / ?coach= handoff URLs
   useEffect(() => {
@@ -620,6 +1038,7 @@ function StudyTrackWorkspace() {
     const clipId = params.get('clip');
     const createTaskToo = params.get('task') === '1';
     const coachTopic = params.get('coach');
+    const duelId = params.get('duel');
 
     if (clipId) {
       window.history.replaceState({}, '', window.location.pathname);
@@ -631,6 +1050,12 @@ function StudyTrackWorkspace() {
           }
         })
         .catch(() => {});
+    } else if (duelId) {
+      window.history.replaceState({}, '', window.location.pathname);
+      hasNavigatedRef.current = true;
+      setPendingDuelId(duelId.trim().toUpperCase());
+      setTutorSubTab('duels');
+      setActiveTab('tutor');
     } else if (coachTopic) {
       window.history.replaceState({}, '', window.location.pathname);
       setPendingSocraticFocus({ courseCode: 'ALL', topicFocus: coachTopic });
@@ -991,6 +1416,9 @@ function StudyTrackWorkspace() {
           setActiveTab('library');
         }}
         onStartTour={() => setTourOpen(true)}
+        onCompleteFocusSprint={(minutes) => {
+          recordStudyActivity('tutor', `Completed ${minutes}m Pomodoro Focus Sprint`, 35);
+        }}
       />
 
       <main
@@ -1081,21 +1509,30 @@ function StudyTrackWorkspace() {
                     (subTab === 'schedule' ||
                       subTab === 'gmail' ||
                       subTab === 'calendar' ||
-                      subTab === 'docs')
+                      subTab === 'docs' ||
+                      subTab === 'integrations')
                   ) {
                     setWorkspaceSubTab(subTab);
                   } else if (
                     tab === 'tutor' &&
-                    (subTab === 'studysets' ||
+                    (subTab === 'shorts' ||
+                      subTab === 'studysets' ||
+                      subTab === 'audio' ||
+                      subTab === 'roadmap' ||
                       subTab === 'qa' ||
+                      subTab === 'live' ||
                       subTab === 'socratic' ||
                       subTab === 'quiz' ||
-                      subTab === 'studio')
+                      subTab === 'studio' ||
+                      subTab === 'mistakes' ||
+                      subTab === 'bossrush' ||
+                      subTab === 'duels')
                   ) {
                     setTutorSubTab(subTab);
                   } else if (
                     tab === 'library' &&
                     (subTab === 'materials' ||
+                      subTab === 'resources' ||
                       subTab === 'video' ||
                       subTab === 'snip' ||
                       subTab === 'notebook' ||
@@ -1121,6 +1558,7 @@ function StudyTrackWorkspace() {
                   const data = await resp.json();
                   if (!resp.ok) throw new Error(data.error || 'Could not analyze progress.');
                   await createProgressReportDoc(user.uid, data);
+                  recordStudyActivity('tutor', 'Analyzed semester mastery report', 20);
                 }}
                 onGenerateSprint={async (hours, focusNote) => {
                   const resp = await fetch('/api/catchup/plan', {
@@ -1135,6 +1573,7 @@ function StudyTrackWorkspace() {
                   const data = await resp.json();
                   if (!resp.ok) throw new Error(data.error || 'Could not generate catch-up sprint.');
                   await createSprintDoc(user.uid, data);
+                  recordStudyActivity('tutor', 'Generated catch-up study sprint', 25);
                 }}
                 onToggleSprintStep={async (stepOrder, taskId) => {
                   if (!sprint) return;
@@ -1150,11 +1589,18 @@ function StudyTrackWorkspace() {
                       toggled.completed ? 'Completed' : 'In Progress',
                     );
                   }
+                  if (toggled?.completed) {
+                    recordStudyActivity('tutor', `Completed sprint step #${stepOrder}`, 15);
+                  }
                 }}
                 onDeleteCourse={(courseId) => deleteCourseDoc(user.uid, courseId)}
                 onOpenAddModal={() => setIsAddModalOpen(true)}
                 onAddTask={(task) => createTaskDoc(user.uid, task)}
-                onSaveSmartNote={(note) => createSmartNoteDoc(user.uid, note)}
+                onSaveSmartNote={async (note) => {
+                  const id = await createSmartNoteDoc(user.uid, note);
+                  recordStudyActivity('library', `Saved Smart Note: ${note.title}`, 20);
+                  return id;
+                }}
                 onConnectGoogle={() => handleGoogleSignIn({ includeWorkspace: true })}
                 onResetStarter={() => seedStarterWorkspace(user.uid)}
                 onSyncAmberCurriculum={() => syncAmberHeartCurriculumDoc(user.uid)}
@@ -1169,6 +1615,40 @@ function StudyTrackWorkspace() {
                   setActiveTab('tutor');
                 }}
                 onClearAll={() => clearAllUserData(user.uid)}
+                gamification={{
+                  ...gamificationSnapshot,
+                  roadmapsCount: studyRoadmaps.length,
+                  mistakesCount: mistakes.filter((m) => !m.mastered).length,
+                  recentEvents: gamificationProfile?.recentEvents || [],
+                }}
+                onBuyStreakFreeze={async () => {
+                  const nextState = buildStreakFreezePurchaseState(
+                    gamificationProfileRef.current,
+                    gamificationSnapshot.totalXp,
+                  );
+                  if (!nextState) return;
+                  gamificationProfileRef.current = {
+                    id: gamificationProfileRef.current?.id || 'main',
+                    createdAt: gamificationProfileRef.current?.createdAt || new Date().toISOString(),
+                    ...nextState,
+                  };
+                  await upsertGamificationDoc(user.uid, nextState);
+                  announce('Streak Freeze purchased and added to your shield bank.');
+                }}
+                onApplyYesterdayFreeze={async () => {
+                  const nextState = buildApplyFreezeYesterdayState(
+                    gamificationProfileRef.current,
+                    gamificationSnapshot.totalXp,
+                  );
+                  if (!nextState) return;
+                  gamificationProfileRef.current = {
+                    id: gamificationProfileRef.current?.id || 'main',
+                    createdAt: gamificationProfileRef.current?.createdAt || new Date().toISOString(),
+                    ...nextState,
+                  };
+                  await upsertGamificationDoc(user.uid, nextState);
+                  announce('Applied Streak Freeze to shield yesterday and protect your streak.');
+                }}
               />
             )}
 
@@ -1198,9 +1678,21 @@ function StudyTrackWorkspace() {
                 onClearExtensionClip={() => setLatestExtensionClip(null)}
                 selectedItem={selectedLibraryItem}
                 onSelectItem={setSelectedLibraryItem}
-                onSaveLecture={(lecture) => createLectureDoc(user.uid, lecture)}
-                onSaveModule={(mod) => createModuleDoc(user.uid, mod)}
-                onSaveNote={(note) => createSmartNoteDoc(user.uid, note)}
+                onSaveLecture={async (lecture) => {
+                  const id = await createLectureDoc(user.uid, lecture);
+                  recordStudyActivity('library', `Added lecture: ${lecture.title}`, 40);
+                  return id;
+                }}
+                onSaveModule={async (mod) => {
+                  const id = await createModuleDoc(user.uid, mod);
+                  recordStudyActivity('library', `Uploaded module guide: ${mod.title}`, 40);
+                  return id;
+                }}
+                onSaveNote={async (note) => {
+                  const id = await createSmartNoteDoc(user.uid, note);
+                  recordStudyActivity('library', `Created note: ${note.title}`, 20);
+                  return id;
+                }}
                 onUpdateNote={(noteId, note) => updateSmartNoteDoc(user.uid, noteId, note)}
                 onDeleteNote={(noteId) => deleteSmartNoteDoc(user.uid, noteId)}
                 onUpdateLectureOrg={(lectureId, updates) =>
@@ -1230,6 +1722,32 @@ function StudyTrackWorkspace() {
                     setSelectedLibraryItem(null);
                   }
                 }}
+                moduleAnnotations={moduleAnnotations}
+                onCreateModuleAnnotation={async (ann) => {
+                  const id = await createModuleAnnotationDoc(user.uid, ann);
+                  recordStudyActivity('library', 'Annotated PDF study guide', 15);
+                  return id;
+                }}
+                onUpdateModuleAnnotation={(annotationId, updates, kind) =>
+                  updateModuleAnnotationDoc(user.uid, annotationId, updates, kind)
+                }
+                onDeleteModuleAnnotation={(annotationId) =>
+                  deleteModuleAnnotationDoc(user.uid, annotationId)
+                }
+                devResources={devResources}
+                initialResourceQuery={pendingResourceQuery}
+                onCreateDevResource={async (res) => {
+                  const id = await createDevResourceDoc(user.uid, res);
+                  recordStudyActivity('library', `Saved resource: ${res.title}`, 20);
+                  return id;
+                }}
+                onDeleteDevResource={(id) => deleteDevResourceDoc(user.uid, id)}
+                onListenInAudioCoach={(topic, courseCode) => {
+                  hasNavigatedRef.current = true;
+                  setPendingAudioLesson({ topic, courseCode });
+                  setTutorSubTab('audio');
+                  setActiveTab('tutor');
+                }}
                 onAskChatbotWithContext={(courseCode, question) => {
                   setPendingTutorPrompt({ courseCode, question });
                   setTutorSubTab('qa');
@@ -1243,6 +1761,11 @@ function StudyTrackWorkspace() {
                 onStartQuizWithMaterial={(courseCode, materialId, topicFocus) => {
                   setPendingQuizRequest({ courseCode, materialId, topicFocus });
                   setTutorSubTab('quiz');
+                  setActiveTab('tutor');
+                }}
+                onOpenMasteryRoadmap={() => {
+                  hasNavigatedRef.current = true;
+                  setTutorSubTab('roadmap');
                   setActiveTab('tutor');
                 }}
               />
@@ -1275,6 +1798,11 @@ function StudyTrackWorkspace() {
                     ...payload,
                   });
                   ref.current = savedId;
+                  recordStudyActivity(
+                    'tutor',
+                    mode === 'socratic' ? 'Socratic Mastery Coach turn' : 'AI Tutor Q&A session',
+                    15,
+                  );
                 }}
                 onClearThread={async (mode) => {
                   const ref = mode === 'socratic' ? socraticThreadIdRef : qaThreadIdRef;
@@ -1285,18 +1813,101 @@ function StudyTrackWorkspace() {
                     await clearTutorThreadDoc(user.uid, targetId);
                   }
                 }}
-                onCreateQuiz={(quiz) => createQuizDoc(user.uid, quiz)}
-                onUpdateQuizProgress={(quizId, updates) =>
-                  updateQuizProgressDoc(user.uid, quizId, updates)
-                }
+                onCreateQuiz={async (quiz) => {
+                  const id = await createQuizDoc(user.uid, quiz);
+                  recordStudyActivity('tutor', `Started quiz: ${quiz.title}`, 20);
+                  return id;
+                }}
+                onUpdateQuizProgress={async (quizId, updates) => {
+                  await updateQuizProgressDoc(user.uid, quizId, updates);
+                  if (updates.completed) {
+                    recordStudyActivity('tutor', 'Completed practice quiz', 45);
+                  }
+                }}
                 onDeleteQuiz={(quizId) => deleteQuizDoc(user.uid, quizId)}
-                onCreateStudySet={(studySet) => createStudySetDoc(user.uid, studySet)}
-                onUpdateStudySet={(studySetId, updates) =>
-                  updateStudySetDoc(user.uid, studySetId, updates)
-                }
+                onCreateStudySet={async (studySet) => {
+                  const id = await createStudySetDoc(user.uid, studySet);
+                  recordStudyActivity('tutor', `Created Study Set: ${studySet.title}`, 30);
+                  return id;
+                }}
+                onUpdateStudySet={async (studySetId, updates) => {
+                  await updateStudySetDoc(user.uid, studySetId, updates);
+                  recordStudyActivity('tutor', 'Reviewed spaced repetition flashcards', 15);
+                }}
                 onDeleteStudySet={(studySetId) => deleteStudySetDoc(user.uid, studySetId)}
-                onSaveSmartNote={(note) => createSmartNoteDoc(user.uid, note)}
+                onSaveSmartNote={async (note) => {
+                  const id = await createSmartNoteDoc(user.uid, note);
+                  recordStudyActivity('library', `Saved Smart Note: ${note.title}`, 20);
+                  return id;
+                }}
                 onOpenCitation={handleOpenCitation}
+                voiceSessions={voiceSessions}
+                initialAudioLesson={pendingAudioLesson}
+                onClearInitialAudioLesson={() => setPendingAudioLesson(null)}
+                onCreateVoiceSession={async (s) => {
+                  const id = await createVoiceLessonDoc(user.uid, s);
+                  recordStudyActivity('tutor', `Saved Audio Story lesson: ${s.title}`, 30);
+                  return id;
+                }}
+                onUpdateVoiceSession={(id, updates) => updateVoiceLessonDoc(user.uid, id, updates)}
+                onDeleteVoiceSession={(id) => deleteVoiceLessonDoc(user.uid, id)}
+                onOpenResourceLibrary={(q) => {
+                  hasNavigatedRef.current = true;
+                  setPendingResourceQuery(q || '');
+                  setLibrarySubTab('resources');
+                  setActiveTab('library');
+                }}
+                studyRoadmaps={studyRoadmaps}
+                devResources={devResources}
+                onCreateStudyRoadmap={async (roadmap) => {
+                  const id = await createStudyRoadmapDoc(user.uid, roadmap);
+                  recordStudyActivity('roadmap', `Built Mastery Roadmap: ${roadmap.title}`, 60);
+                  return id;
+                }}
+                onUpdateStudyRoadmap={async (roadmapId, updates) => {
+                  await updateStudyRoadmapDoc(user.uid, roadmapId, updates);
+                  recordStudyActivity('roadmap', 'Updated Mastery Roadmap progress', 25);
+                }}
+                onDeleteStudyRoadmap={(roadmapId) => deleteStudyRoadmapDoc(user.uid, roadmapId)}
+                onCreateDevResource={async (res) => {
+                  const id = await createDevResourceDoc(user.uid, res);
+                  recordStudyActivity('library', `Curated verified resource: ${res.title}`, 20);
+                  return id;
+                }}
+                onLogStudyActivity={(source, label, xp) => recordStudyActivity(source, label, xp)}
+                onOpenVisualLab={() => {
+                  hasNavigatedRef.current = true;
+                  setActiveTab('studio');
+                }}
+                uid={user.uid}
+                studentName={user.displayName || user.email || 'Student'}
+                mistakes={mistakes}
+                initialDuelId={pendingDuelId}
+                onClearInitialDuelId={() => setPendingDuelId(null)}
+                onRecordMistake={async (m: {
+                  courseCode: string;
+                  topic: string;
+                  prompt: string;
+                  userWrongAnswer: string;
+                  correctAnswer: string;
+                  reflectionNote?: string;
+                  sourceMode: MistakeSourceMode;
+                }) => {
+                  await upsertMistakeDoc(user.uid, mistakes, m);
+                }}
+                onUpdateMistake={(mistakeId, updates) =>
+                  updateMistakeDoc(user.uid, mistakeId, updates)
+                }
+                onDeleteMistake={(mistakeId) => deleteMistakeDoc(user.uid, mistakeId)}
+                savedStudyShorts={savedStudyShorts}
+                onSaveStudyShorts={async (shortsBatch) => {
+                  const ids = await createStudyShortsBatchDoc(user.uid, shortsBatch);
+                  recordStudyActivity('tutor', `Created ${shortsBatch.length} Study Shorts`, 25);
+                  return ids;
+                }}
+                onDeleteStudyShort={(shortId) => deleteStudyShortDoc(user.uid, shortId)}
+                userPreferences={userPreferences}
+                onUpdateUserPreferences={updateUserPreferences}
               />
             )}
 
@@ -1307,7 +1918,11 @@ function StudyTrackWorkspace() {
                 lectures={lectures}
                 modules={modules}
                 meetings={meetings}
-                onSaveSmartNote={(note) => createSmartNoteDoc(user.uid, note)}
+                onSaveSmartNote={async (note) => {
+                  const id = await createSmartNoteDoc(user.uid, note);
+                  recordStudyActivity('library', `Saved Visual Lab note: ${note.title}`, 20);
+                  return id;
+                }}
               />
             )}
 
@@ -1318,12 +1933,20 @@ function StudyTrackWorkspace() {
                 meetings={meetings}
                 googleToken={gmailToken}
                 onConnectGoogle={() => handleGoogleSignIn({ includeWorkspace: true })}
-                onSaveMeeting={(meeting) => createMeetingDoc(user.uid, meeting)}
+                onSaveMeeting={async (meeting) => {
+                  const id = await createMeetingDoc(user.uid, meeting);
+                  recordStudyActivity('meetings', `Analyzed meeting: ${meeting.title}`, 50);
+                  return id;
+                }}
                 onUpdateMeetingActions={(meetingId, actionItems) =>
                   updateMeetingActionsDoc(user.uid, meetingId, actionItems)
                 }
                 onDeleteMeeting={(meetingId) => deleteMeetingDoc(user.uid, meetingId)}
-                onSaveSmartNote={(note) => createSmartNoteDoc(user.uid, note)}
+                onSaveSmartNote={async (note) => {
+                  const id = await createSmartNoteDoc(user.uid, note);
+                  recordStudyActivity('library', `Saved meeting note: ${note.title}`, 20);
+                  return id;
+                }}
                 onAddTask={(task) => createTaskDoc(user.uid, task)}
               />
             )}
@@ -1338,6 +1961,9 @@ function StudyTrackWorkspace() {
                 tasks={tasks}
                 lectures={lectures}
                 modules={modules}
+                notes={notes}
+                meetings={meetings}
+                studySets={studySets}
                 sprint={sprint}
                 progressReport={progressReport}
                 emails={emails}
@@ -1350,6 +1976,7 @@ function StudyTrackWorkspace() {
                   setGmailToken(null);
                 }}
                 onAddTask={(task) => createTaskDoc(user.uid, task)}
+                onSaveSmartNote={(note) => createSmartNoteDoc(user.uid, note)}
                 onUpdateTaskSchedule={(taskId, updates) =>
                   updateTaskScheduleDoc(user.uid, taskId, updates)
                 }
@@ -1477,6 +2104,32 @@ function StudyTrackWorkspace() {
             <button
               type="button"
               onClick={() => {
+                hasNavigatedRef.current = true;
+                setTutorSubTab('shorts');
+                setActiveTab('tutor');
+                setMobileMoreOpen(false);
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold"
+            >
+              Open Study Shorts Swipe Feed
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hasNavigatedRef.current = true;
+                setWorkspaceSubTab('integrations');
+                setActiveTab('workspace');
+                setMobileMoreOpen(false);
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-xs font-semibold"
+            >
+              Connect ChatGPT, Claude, Gemini &amp; Apps
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 setMobileMoreOpen(false);
                 setTourOpen(true);
               }}
@@ -1590,6 +2243,35 @@ function StudyTrackWorkspace() {
         onClose={handleCloseTour}
         onNavigateForTour={handleNavigateForTour}
       />
+
+      {badgeToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 md:bottom-6 right-4 z-50 max-w-sm rounded-xl border border-amber-400/60 bg-slate-900 text-white shadow-2xl p-4 flex items-start gap-3"
+        >
+          <div className="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-400/50 flex items-center justify-center shrink-0">
+            <Trophy className="w-4 h-4 text-amber-300" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              Knowledge Badge Unlocked · +{badgeToast.xp} XP
+            </p>
+            <p className="text-sm font-semibold text-white mt-0.5">
+              {badgeToast.badges.join(' & ')}
+            </p>
+            <p className="text-xs text-slate-300 mt-0.5 truncate">{badgeToast.title}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBadgeToast(null)}
+            aria-label="Dismiss achievement notification"
+            className="p-1 rounded-lg text-slate-400 hover:text-white shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

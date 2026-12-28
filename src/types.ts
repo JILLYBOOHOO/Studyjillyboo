@@ -170,6 +170,35 @@ export interface ModuleGuide {
   createdAt: string;
 }
 
+export type PdfAnnotationKind = 'highlight' | 'sticky_note';
+export type PdfAnnotationColor = 'amber' | 'emerald' | 'sky' | 'rose';
+export type PdfAnnotationSurface = 'pdf_page' | 'document_text';
+
+export interface PdfHighlightRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ModuleAnnotation {
+  id: string;
+  moduleId: string;
+  kind: PdfAnnotationKind;
+  color: PdfAnnotationColor;
+  pageNumber: number;
+  selectedText: string;
+  noteText: string;
+  targetSurface: PdfAnnotationSurface;
+  anchorX: number;
+  anchorY: number;
+  rects: PdfHighlightRect[];
+  sectionKey: string;
+  startOffset: number;
+  endOffset: number;
+  createdAt: string;
+}
+
 export interface SprintStep {
   order: number;
   taskId?: string;
@@ -235,10 +264,17 @@ export interface TutorCitation {
   courseCode: string;
 }
 
+export interface TutorWebSource {
+  uri: string;
+  title: string;
+}
+
 export interface TutorMessage {
   role: 'user' | 'assistant';
   text: string;
   citations?: TutorCitation[];
+  webSources?: TutorWebSource[];
+  modelUsed?: string;
   evaluationStatus?: SocraticEvaluationStatus;
   conceptFocus?: string;
   hintText?: string;
@@ -638,7 +674,9 @@ export type DigitalTwinPartShape =
   | 'torus_ring'
   | 'prism_tower'
   | 'capsule_module'
-  | 'hex_shield';
+  | 'hex_shield'
+  | 'organ_chamber'
+  | 'muscle_bundle';
 
 export interface DigitalTwinPart {
   id: string;
@@ -696,11 +734,28 @@ export interface VisualDiagramBlueprint {
   edges: VisualDiagramEdge[];
 }
 
+export interface CodeWalkthroughLine {
+  lineNumber: number;
+  code: string;
+  comment: string;
+  conceptTag?: string;
+}
+
+export interface CodeLineWalkthrough {
+  language: 'html' | 'css' | 'javascript' | 'python' | 'sql' | 'other';
+  title: string;
+  summary: string;
+  runnableHtml?: string;
+  lines: CodeWalkthroughLine[];
+}
+
 export interface UniversalVisualizationPack {
   title: string;
   courseCode: string;
   sourceLabel: string;
   sourceSummary: string;
+  domainKind?: 'general' | 'code' | 'anatomy';
+  codeWalkthrough?: CodeLineWalkthrough | null;
   twin3d: DigitalTwinBlueprint;
   poster: MeetingStudyPoster;
   diagram: VisualDiagramBlueprint;
@@ -786,6 +841,357 @@ export interface StudySetRecord {
   createdAt: string;
 }
 
+export type LearnerStyle = 'auditory' | 'visual' | 'hands_on' | 'reading';
+
+export type AudioLessonPersona = 'gossip' | 'mc' | 'sports' | 'storyteller' | 'mentor';
+
+export type AudioLessonVoice = 'Kore' | 'Puck' | 'Aoede' | 'Charon' | 'Fenrir' | 'Zephyr';
+
+export interface RecommendedResourceLink {
+  title: string;
+  url: string;
+  category: string;
+}
+
+export interface AudioLessonTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  spokenScript?: string;
+  personaUsed?: AudioLessonPersona;
+  createdAt: string;
+  suggestedLinks?: RecommendedResourceLink[];
+}
+
+export interface VoiceLessonSession {
+  id: string;
+  title: string;
+  courseCode: string;
+  topic: string;
+  persona: AudioLessonPersona;
+  learnerStyle: LearnerStyle;
+  voiceName: AudioLessonVoice;
+  playbackSpeed: number;
+  lastSummary: string;
+  turns: AudioLessonTurn[];
+  createdAt: string;
+}
+
+export type DevResourceCategory =
+  | 'Web Basics (HTML/CSS/JS)'
+  | 'React, Vite & Angular'
+  | 'Node, Backend & SQL'
+  | 'Python, AI & Statistics'
+  | 'UI & Animation Inspiration'
+  | 'GitHub Repos & Playgrounds'
+  | 'Entry-Level Software Guides';
+
+export interface DevResourceItem {
+  id: string;
+  title: string;
+  url: string;
+  category: DevResourceCategory;
+  description: string;
+  tags: string[];
+  learnerFit: LearnerStyle[];
+  level: 'Beginner' | 'Intermediate' | 'All Levels';
+  howToUseSteps?: string[];
+  isBuiltIn?: boolean;
+  createdAt?: string;
+}
+
+export type GamificationCategory =
+  | 'tutor'
+  | 'library'
+  | 'meetings'
+  | 'streak'
+  | 'mastery'
+  | 'accessibility';
+
+export type BadgeTier = 'Bronze' | 'Silver' | 'Gold' | 'Platinum';
+
+export type GamificationActivitySource =
+  | 'tutor'
+  | 'library'
+  | 'meetings'
+  | 'roadmap'
+  | 'accessibility';
+
+export interface UnlockedBadgeRecord {
+  id: string;
+  unlockedAt: string;
+}
+
+export interface GamificationEventRecord {
+  id: string;
+  source: GamificationActivitySource;
+  label: string;
+  xpEarned: number;
+  dateIso: string;
+}
+
+export interface GamificationProfile {
+  id: string;
+  currentStreakDays: number;
+  longestStreakDays: number;
+  lastStudyDate: string;
+  activeDates: string[];
+  streakFreezes?: number;
+  freezeDates?: string[];
+  totalXp: number;
+  tutorActionsCount: number;
+  libraryActionsCount: number;
+  meetingActionsCount: number;
+  roadmapActionsCount: number;
+  accessibilityActionsCount: number;
+  unlockedBadges: UnlockedBadgeRecord[];
+  recentEvents: GamificationEventRecord[];
+  createdAt: string;
+}
+
+export interface BadgeDefinition {
+  id: string;
+  title: string;
+  category: GamificationCategory;
+  tier: BadgeTier;
+  description: string;
+  criteriaText: string;
+  iconKey:
+    | 'flame'
+    | 'brain'
+    | 'quiz'
+    | 'cards'
+    | 'audio'
+    | 'book'
+    | 'highlighter'
+    | 'code'
+    | 'video'
+    | 'map'
+    | 'kanji'
+    | 'shield'
+    | 'trophy'
+    | 'accessibility';
+  targetValue: number;
+  evaluateProgress: (ctx: {
+    profile: GamificationProfile | null;
+    tutorTotal: number;
+    quizzesCompleted: number;
+    highScoreQuizzes: number;
+    studySetsCount: number;
+    dueReviewedCards: number;
+    audioSessionsCount: number;
+    libraryTotal: number;
+    annotationsCount: number;
+    savedDevResourcesCount: number;
+    meetingsCount: number;
+    completedRoadmapStages: number;
+    roadmapsCount: number;
+    streakDays: number;
+  }) => number;
+}
+
+export type PedagogyTechniqueId =
+  | 'kaizen'
+  | 'kumon_scaffolding'
+  | 'radical_chunking'
+  | 'bansho_visual'
+  | 'hansei_cuotiben'
+  | 'spaced_repetition';
+
+export interface RoadmapVerifiedResource {
+  title: string;
+  url: string;
+  domain: string;
+  category: DevResourceCategory;
+  whyRecommended: string;
+  learnerFit: LearnerStyle[];
+}
+
+export interface RoadmapStage {
+  stageNumber: number;
+  title: string;
+  focusOutcome: string;
+  japaneseChineseMethod: PedagogyTechniqueId;
+  methodTitle: string;
+  methodExplanation: string;
+  banshoVisualModel: string;
+  auditoryScript: string;
+  kaizenMicroStep: string;
+  kumonDrill: string;
+  radicalDecomposition: string;
+  activeRecallQuestions: string[];
+  errorReflectionPrompt: string;
+  spacedReviewDays: number[];
+  estimatedMinutes: number;
+  completed: boolean;
+  reflectionNote?: string;
+}
+
+export interface RoadmapFlashcardSeed {
+  term: string;
+  definition: string;
+  hint: string;
+  exampleOrFormula?: string;
+}
+
+export interface StudyRoadmap {
+  id: string;
+  title: string;
+  courseCode: string;
+  topicGoal: string;
+  sourceLabel: string;
+  learnerStyle: LearnerStyle;
+  assistiveModeNotes: string;
+  topicSummary: string;
+  detectedSyllabusUnits: string[];
+  stages: RoadmapStage[];
+  verifiedResources: RoadmapVerifiedResource[];
+  starterCards: RoadmapFlashcardSeed[];
+  resourcesAddedCount: number;
+  createdAt: string;
+}
+
+export type StudyShortKind =
+  | 'concept_hook'
+  | 'quiz_challenge'
+  | 'flashcard_flip'
+  | 'code_output'
+  | 'fix_bug'
+  | 'audio_story'
+  | 'roadmap_step';
+
+export type StudyShortVibe =
+  | 'hype_mc'
+  | 'juicy_gossip'
+  | 'sports_cast'
+  | 'rapid_exam'
+  | 'visual_story';
+
+export type FixBugLanguage = 'python' | 'javascript' | 'sql' | 'react';
+
+export type StudyShortMediaKind = 'none' | 'video_clip' | 'audio_clip' | 'image_slide';
+
+export type StudyShortSourceFormat =
+  | 'topic'
+  | 'video_clip'
+  | 'audio_clip'
+  | 'flashcards'
+  | 'screenshot'
+  | 'document'
+  | 'workspace';
+
+export interface StudyShortItem {
+  id: string;
+  kind: StudyShortKind;
+  courseCode: string;
+  topic: string;
+  hookLine: string;
+  headline: string;
+  body: string;
+  spokenScript: string;
+  takeaway: string;
+  codeOrFormula?: string;
+  buggyCode?: string;
+  fixedHint?: string;
+  expectedCheck?: string;
+  codeLanguage?: FixBugLanguage;
+  options?: string[];
+  correctIndex?: number;
+  cardFront?: string;
+  cardBack?: string;
+  cardHint?: string;
+  sourceLabel: string;
+  visualTheme: 'obsidian' | 'cobalt' | 'emerald' | 'crimson' | 'amber' | 'violet';
+  durationSec: number;
+  isAiGenerated?: boolean;
+  mediaKind?: StudyShortMediaKind;
+  sourceFormat?: StudyShortSourceFormat;
+  videoSessionId?: string;
+  clipStartSec?: number;
+  clipEndSec?: number;
+  mediaUrl?: string;
+  posterFrameUrl?: string;
+  createdAt?: string;
+}
+
+export interface UserStudyPreferences {
+  shortsVibe: StudyShortVibe;
+  shortsAutoSpeak: boolean;
+  shortsAutoAdvance: boolean;
+  shortsFilterKind: string;
+  shortsCourseCode: string;
+  shortsLikedIds: string[];
+  shortsSavedIds: string[];
+  quizMasteryUntil100: boolean;
+  colorMode: 'light' | 'dark';
+  themePresetId: string;
+  fontTheme: string;
+  textScale: number;
+  speechRate: number;
+  dyslexiaFriendly: boolean;
+  highContrast: boolean;
+  simplifiedFocusMode: boolean;
+  reducedMotion: boolean;
+  updatedAt?: string;
+}
+
+export type MistakeSourceMode = 'quiz' | 'shorts' | 'boss_rush' | 'coach';
+
+export interface MistakeVaultItem {
+  id: string;
+  courseCode: string;
+  topic: string;
+  prompt: string;
+  userWrongAnswer: string;
+  correctAnswer: string;
+  reflectionNote: string;
+  sourceMode: MistakeSourceMode;
+  mistakeCount: number;
+  mastered: boolean;
+  nextReviewAt: string;
+  createdAt: string;
+}
+
+export type SharedChallengeMode = 'duel_quiz' | 'shared_deck';
+
+export interface SharedChallengeQuestion {
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface SharedChallengeCard {
+  term: string;
+  definition: string;
+  hint: string;
+}
+
+export interface SharedChallenge {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  title: string;
+  courseCode: string;
+  mode: SharedChallengeMode;
+  questions: SharedChallengeQuestion[];
+  cards: SharedChallengeCard[];
+  createdAt: string;
+}
+
+export interface SharedChallengeEntry {
+  id: string;
+  challengeId: string;
+  uid: string;
+  displayName: string;
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  accuracyPct: number;
+  bestCombo: number;
+  elapsedSeconds: number;
+  createdAt: string;
+}
 
 
 

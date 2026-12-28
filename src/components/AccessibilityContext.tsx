@@ -3,10 +3,17 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
+import {
+  autoFixTextContrast,
+  ensureAccentContrast,
+  getRelativeLuminance,
+  hexToRgbTriplet,
+} from '../lib/themeContrast';
 
 interface SpeakOptions {
   hd?: boolean;
@@ -23,7 +30,14 @@ export type ThemeBackgroundMode =
   | 'notebook_paper';
 export type ThemeSurfaceStyle = 'glass' | 'neumorphic' | 'hybrid';
 export type CursorParticleStyle = 'neon_sparks' | 'orbital_stardust' | 'gold_shimmer' | 'off';
-export type ThemeFontStyle = 'modern' | 'electric_blue' | 'notebook_hand' | 'cyber_mono';
+export type ThemeFontStyle =
+  | 'modern'
+  | 'atkinson_easy'
+  | 'lexend_clear'
+  | 'editorial_serif'
+  | 'electric_blue'
+  | 'notebook_hand'
+  | 'cyber_mono';
 export type IconPackStyle = 'lucide_neon' | 'emoji_playful' | 'minimal_mono';
 
 export interface ThemeConfig {
@@ -51,6 +65,20 @@ export interface ThemeConfig {
   fontTheme: ThemeFontStyle;
   iconPack: IconPackStyle;
   customIcons: Record<string, string>;
+  // Firefox Color-style custom WCAG palette fields
+  customPaletteEnabled: boolean;
+  surfaceColor: string;
+  textColor: string;
+  accentColor: string;
+  enforceWcagContrast: boolean;
+}
+
+export interface SavedCustomTheme {
+  id: string;
+  name: string;
+  colorMode: 'light' | 'dark';
+  config: ThemeConfig;
+  createdAt: number;
 }
 
 export interface ThemePresetDefinition {
@@ -59,6 +87,25 @@ export interface ThemePresetDefinition {
   tagline: string;
   colorMode: 'light' | 'dark';
   config: Omit<ThemeConfig, 'presetId'>;
+}
+
+export interface VoiceActionHandlers {
+  onNavigateTab?: (tab: string, subTab?: string) => void;
+  onOpenAddModal?: () => void;
+  onStartTour?: () => void;
+  onReadPage?: () => void;
+}
+
+export interface AccessibilityPreferenceSyncPayload {
+  colorMode?: 'light' | 'dark';
+  themePresetId?: string;
+  fontTheme?: string;
+  textScale?: number;
+  speechRate?: number;
+  dyslexiaFriendly?: boolean;
+  highContrast?: boolean;
+  simplifiedFocusMode?: boolean;
+  reducedMotion?: boolean;
 }
 
 export const THEME_PRESETS: ThemePresetDefinition[] = [
@@ -91,6 +138,11 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       fontTheme: 'modern',
       iconPack: 'lucide_neon',
       customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#0f172a',
+      textColor: '#f8fafc',
+      accentColor: '#22d3ee',
+      enforceWcagContrast: true,
     },
   },
   {
@@ -122,6 +174,47 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       fontTheme: 'electric_blue',
       iconPack: 'lucide_neon',
       customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#091122',
+      textColor: '#f8fafc',
+      accentColor: '#00e5ff',
+      enforceWcagContrast: true,
+    },
+  },
+  {
+    id: 'atkinson_accessible',
+    name: 'Easy-Read Accessible',
+    tagline: 'WCAG AAA calm cream canvas with Atkinson Hyperlegible letters',
+    colorMode: 'light',
+    config: {
+      backgroundMode: 'solid',
+      solidColor: '#f8fafc',
+      gradientColor1: '#f8fafc',
+      gradientColor2: '#f1f5f9',
+      gradientColor3: '#e2e8f0',
+      gradientAngle: 135,
+      animatedGradient: false,
+      backgroundImageUrl: '',
+      backgroundVideoUrl: '',
+      backgroundDimOpacity: 0,
+      backgroundBlurPx: 0,
+      surfaceStyle: 'glass',
+      glassBlurPx: 0,
+      glassOpacity: 0.96,
+      neonPrimary: '#1d4ed8',
+      neonSecondary: '#0f766e',
+      metallicGoldAccents: false,
+      cyberGridOverlay: false,
+      cursorParticleStyle: 'off',
+      cursorParticleDensity: 3,
+      fontTheme: 'atkinson_easy',
+      iconPack: 'minimal_mono',
+      customIcons: {},
+      customPaletteEnabled: true,
+      surfaceColor: '#ffffff',
+      textColor: '#020617',
+      accentColor: '#1d4ed8',
+      enforceWcagContrast: true,
     },
   },
   {
@@ -143,9 +236,9 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       backgroundBlurPx: 0,
       surfaceStyle: 'glass',
       glassBlurPx: 6,
-      glassOpacity: 0.88,
-      neonPrimary: '#0077ff',
-      neonSecondary: '#ef4444',
+      glassOpacity: 0.9,
+      neonPrimary: '#0369a1',
+      neonSecondary: '#dc2626',
       metallicGoldAccents: false,
       cyberGridOverlay: false,
       cursorParticleStyle: 'off',
@@ -153,6 +246,11 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       fontTheme: 'notebook_hand',
       iconPack: 'emoji_playful',
       customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#fffef9',
+      textColor: '#0f172a',
+      accentColor: '#0369a1',
+      enforceWcagContrast: true,
     },
   },
   {
@@ -184,6 +282,11 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       fontTheme: 'electric_blue',
       iconPack: 'lucide_neon',
       customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#0b1222',
+      textColor: '#f8fafc',
+      accentColor: '#38bdf8',
+      enforceWcagContrast: true,
     },
   },
   {
@@ -205,7 +308,7 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       backgroundBlurPx: 0,
       surfaceStyle: 'glass',
       glassBlurPx: 22,
-      glassOpacity: 0.68,
+      glassOpacity: 0.72,
       neonPrimary: '#fb923c',
       neonSecondary: '#22d3ee',
       metallicGoldAccents: true,
@@ -215,6 +318,11 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       fontTheme: 'modern',
       iconPack: 'lucide_neon',
       customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#111827',
+      textColor: '#f8fafc',
+      accentColor: '#22d3ee',
+      enforceWcagContrast: true,
     },
   },
   {
@@ -246,37 +354,11 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       fontTheme: 'cyber_mono',
       iconPack: 'lucide_neon',
       customIcons: {},
-    },
-  },
-  {
-    id: 'gold_marble_luxe',
-    name: 'Black Gold Marble',
-    tagline: 'Architectural dark marble backdrop with gold foil trim',
-    colorMode: 'dark',
-    config: {
-      backgroundMode: 'image',
-      solidColor: '#070709',
-      gradientColor1: '#070709',
-      gradientColor2: '#14110b',
-      gradientColor3: '#09090b',
-      gradientAngle: 135,
-      animatedGradient: false,
-      backgroundImageUrl: '/assets/aistudio/Screenshot_20261122_192803_Pinterest_8fb94faf.png',
-      backgroundVideoUrl: '',
-      backgroundDimOpacity: 0.68,
-      backgroundBlurPx: 4,
-      surfaceStyle: 'glass',
-      glassBlurPx: 18,
-      glassOpacity: 0.78,
-      neonPrimary: '#fbbf24',
-      neonSecondary: '#38bdf8',
-      metallicGoldAccents: true,
-      cyberGridOverlay: false,
-      cursorParticleStyle: 'gold_shimmer',
-      cursorParticleDensity: 6,
-      fontTheme: 'modern',
-      iconPack: 'lucide_neon',
-      customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#0d1528',
+      textColor: '#f1f5f9',
+      accentColor: '#22d3ee',
+      enforceWcagContrast: true,
     },
   },
   {
@@ -298,16 +380,21 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       backgroundBlurPx: 0,
       surfaceStyle: 'neumorphic',
       glassBlurPx: 14,
-      glassOpacity: 0.86,
-      neonPrimary: '#0284c7',
-      neonSecondary: '#7c3aed',
+      glassOpacity: 0.88,
+      neonPrimary: '#0369a1',
+      neonSecondary: '#6d28d9',
       metallicGoldAccents: true,
       cyberGridOverlay: false,
       cursorParticleStyle: 'gold_shimmer',
       cursorParticleDensity: 5,
-      fontTheme: 'modern',
+      fontTheme: 'editorial_serif',
       iconPack: 'lucide_neon',
       customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#ffffff',
+      textColor: '#0f172a',
+      accentColor: '#0369a1',
+      enforceWcagContrast: true,
     },
   },
 ];
@@ -317,12 +404,17 @@ export const DEFAULT_THEME_CONFIG: ThemeConfig = {
   ...THEME_PRESETS[0].config,
 };
 
-const THEME_STORAGE_KEY = 'studytrack_theme_config_v2';
+const THEME_STORAGE_KEY = 'studytrack_theme_config_v3';
+const SAVED_CUSTOM_THEMES_KEY = 'studytrack_saved_custom_themes_v1';
+const TEXT_SCALE_STORAGE_KEY = 'studytrack_text_scale_v1';
+const REDUCED_MOTION_STORAGE_KEY = 'studytrack_reduced_motion_v1';
 
 function loadSavedThemeConfig(): ThemeConfig {
   if (typeof window === 'undefined') return DEFAULT_THEME_CONFIG;
   try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(THEME_STORAGE_KEY) ||
+      window.localStorage.getItem('studytrack_theme_config_v2');
     if (!raw) return DEFAULT_THEME_CONFIG;
     const parsed = JSON.parse(raw) as Partial<ThemeConfig>;
     return {
@@ -336,6 +428,86 @@ function loadSavedThemeConfig(): ThemeConfig {
   }
 }
 
+function loadSavedCustomThemes(): SavedCustomTheme[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_CUSTOM_THEMES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SavedCustomTheme[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadSavedTextScale(): number {
+  if (typeof window === 'undefined') return 1;
+  try {
+    const raw = window.localStorage.getItem(TEXT_SCALE_STORAGE_KEY);
+    if (!raw) return 1;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.min(1.5, Math.max(0.85, n)) : 1;
+  } catch {
+    return 1;
+  }
+}
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike extends Event {
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionLike extends EventTarget {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((ev: Event & { error?: string }) => void) | null;
+  onend: (() => void) | null;
+}
+
+function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionLike;
+    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
+function setElementValueWithReactEvents(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  nextValue: string,
+) {
+  const proto =
+    el instanceof HTMLTextAreaElement
+      ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter) {
+    setter.call(el, nextValue);
+  } else {
+    el.value = nextValue;
+  }
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 interface AccessibilityContextValue {
   talkBackEnabled: boolean;
   setTalkBackEnabled: (enabled: boolean) => void;
@@ -343,6 +515,14 @@ interface AccessibilityContextValue {
   setHighContrast: (enabled: boolean) => void;
   largeText: boolean;
   setLargeText: (enabled: boolean) => void;
+  textScale: number;
+  setTextScale: (scale: number) => void;
+  dyslexiaFriendly: boolean;
+  setDyslexiaFriendly: (enabled: boolean) => void;
+  simplifiedFocusMode: boolean;
+  setSimplifiedFocusMode: (enabled: boolean) => void;
+  reducedMotion: boolean;
+  setReducedMotion: (enabled: boolean) => void;
   colorMode: 'light' | 'dark';
   setColorMode: (mode: 'light' | 'dark') => void;
   toggleColorMode: () => void;
@@ -354,6 +534,11 @@ interface AccessibilityContextValue {
   updateThemeConfig: (partial: Partial<ThemeConfig>) => void;
   applyThemePreset: (presetId: string) => void;
   resetThemeConfig: () => void;
+  savedCustomThemes: SavedCustomTheme[];
+  saveCustomTheme: (name: string) => SavedCustomTheme;
+  applyCustomTheme: (id: string) => void;
+  deleteCustomTheme: (id: string) => void;
+  importCustomTheme: (jsonText: string) => { ok: boolean; message: string };
   themeEditorOpen: boolean;
   setThemeEditorOpen: (open: boolean) => void;
   speechRate: number;
@@ -366,6 +551,16 @@ interface AccessibilityContextValue {
   stopSpeaking: () => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
+  // Voice Navigation & Voice Input
+  voiceNavSupported: boolean;
+  voiceNavEnabled: boolean;
+  setVoiceNavEnabled: (enabled: boolean) => void;
+  voiceDictationActive: boolean;
+  triggerVoiceInputForFocused: () => void;
+  voiceTranscript: string;
+  lastVoiceCommandFeedback: string;
+  registerVoiceActions: (handlers: VoiceActionHandlers) => void;
+  hydrateAccessibilityPreferences: (prefs: AccessibilityPreferenceSyncPayload) => void;
 }
 
 const AccessibilityContext = createContext<AccessibilityContextValue | null>(null);
@@ -409,21 +604,23 @@ function extractAccessibleElementLabel(el: HTMLElement): string {
   return `${role} control`;
 }
 
-function hexToRgbTriplet(hex: string, fallback: string): string {
-  const clean = hex.replace('#', '').trim();
-  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return `${r}, ${g}, ${b}`;
-  }
-  return fallback;
-}
-
 export function AccessibilityProvider({ children }: { children: ReactNode }) {
   const [talkBackEnabled, setTalkBackEnabledState] = useState(false);
   const [highContrast, setHighContrast] = useState(false);
-  const [largeText, setLargeText] = useState(false);
+  const [textScale, setTextScaleState] = useState<number>(loadSavedTextScale);
+  const largeText = textScale >= 1.12;
+  const [dyslexiaFriendly, setDyslexiaFriendly] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('studytrack_dyslexia_mode') === '1';
+  });
+  const [simplifiedFocusMode, setSimplifiedFocusMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('studytrack_focus_mode') === '1';
+  });
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(REDUCED_MOTION_STORAGE_KEY) === '1';
+  });
   const [colorMode, setColorMode] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'dark';
     const saved = window.localStorage.getItem('studytrack_color_mode_v2');
@@ -432,6 +629,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
   const [sciFiMode, setSciFiMode] = useState(true);
   const [customCursorEnabled, setCustomCursorEnabled] = useState(true);
   const [themeConfig, setThemeConfig] = useState<ThemeConfig>(loadSavedThemeConfig);
+  const [savedCustomThemes, setSavedCustomThemes] = useState<SavedCustomTheme[]>(loadSavedCustomThemes);
   const [themeEditorOpen, setThemeEditorOpen] = useState(false);
   const [speechRate, setSpeechRate] = useState(1);
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -439,55 +637,185 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
+  // Voice Navigation & Voice Input state
+  const voiceNavSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
+  const [voiceNavEnabled, setVoiceNavEnabledState] = useState(false);
+  const [voiceDictationActive, setVoiceDictationActive] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [lastVoiceCommandFeedback, setLastVoiceCommandFeedback] = useState('');
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceNavEnabledRef = useRef(false);
+  const lastFocusedInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const voiceActionsRef = useRef<VoiceActionHandlers>({});
 
-  const updateThemeConfig = useCallback((partial: Partial<ThemeConfig>) => {
-    setThemeConfig((prev) => {
-      const next: ThemeConfig = {
-        ...prev,
-        ...partial,
-        presetId: partial.presetId ?? 'custom',
-      };
+  const registerVoiceActions = useCallback((handlers: VoiceActionHandlers) => {
+    voiceActionsRef.current = handlers;
+  }, []);
+
+  const setTextScale = useCallback((scale: number) => {
+    const clamped = Number(Math.min(1.5, Math.max(0.85, scale)).toFixed(2));
+    setTextScaleState(clamped);
+    try {
+      window.localStorage.setItem(TEXT_SCALE_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setLargeText = useCallback(
+    (enabled: boolean) => {
+      setTextScale(enabled ? 1.15 : 1.0);
+    },
+    [setTextScale],
+  );
+
+  const persistThemeConfig = useCallback((next: ThemeConfig) => {
+    try {
+      const toStore: ThemeConfig = { ...next };
+      if (toStore.backgroundVideoUrl.startsWith('blob:')) {
+        toStore.backgroundVideoUrl = '';
+      }
+      if (toStore.backgroundImageUrl.startsWith('blob:') || toStore.backgroundImageUrl.length > 1_600_000) {
+        toStore.backgroundImageUrl = '';
+      }
+      window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(toStore));
+    } catch {
+      // Ignore storage quota issues; live state still stays active for session
+    }
+  }, []);
+
+  const updateThemeConfig = useCallback(
+    (partial: Partial<ThemeConfig>) => {
+      setThemeConfig((prev) => {
+        const next: ThemeConfig = {
+          ...prev,
+          ...partial,
+          presetId: partial.presetId ?? 'custom',
+        };
+        persistThemeConfig(next);
+        return next;
+      });
+    },
+    [persistThemeConfig],
+  );
+
+  const applyThemePreset = useCallback(
+    (presetId: string) => {
+      const found = THEME_PRESETS.find((p) => p.id === presetId);
+      if (!found) return;
+      setColorMode(found.colorMode);
+      setSciFiMode(found.id !== 'atkinson_accessible');
       try {
-        // Avoid blowing localStorage quota with huge blob/data URLs
-        const toStore: ThemeConfig = { ...next };
-        if (toStore.backgroundVideoUrl.startsWith('blob:')) {
-          toStore.backgroundVideoUrl = '';
-        }
-        if (toStore.backgroundImageUrl.startsWith('blob:') || toStore.backgroundImageUrl.length > 1_600_000) {
-          toStore.backgroundImageUrl = '';
-        }
-        window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(toStore));
+        window.localStorage.setItem('studytrack_color_mode_v2', found.colorMode);
       } catch {
-        // Ignore storage quota issues; live state still stays active for session
+        // ignore
+      }
+      const next: ThemeConfig = { presetId: found.id, ...found.config };
+      setThemeConfig(next);
+      persistThemeConfig(next);
+    },
+    [persistThemeConfig],
+  );
+
+  const resetThemeConfig = useCallback(() => {
+    applyThemePreset(THEME_PRESETS[0].id);
+  }, [applyThemePreset]);
+
+  const saveCustomTheme = useCallback(
+    (name: string): SavedCustomTheme => {
+      const cleanName = name.trim() || `Custom Theme ${savedCustomThemes.length + 1}`;
+      const newTheme: SavedCustomTheme = {
+        id: `custom_${Date.now()}`,
+        name: cleanName,
+        colorMode,
+        config: { ...themeConfig, presetId: `saved_${Date.now()}` },
+        createdAt: Date.now(),
+      };
+      setSavedCustomThemes((prev) => {
+        const next = [newTheme, ...prev].slice(0, 16);
+        try {
+          window.localStorage.setItem(SAVED_CUSTOM_THEMES_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      return newTheme;
+    },
+    [colorMode, savedCustomThemes.length, themeConfig],
+  );
+
+  const applyCustomTheme = useCallback(
+    (id: string) => {
+      const found = savedCustomThemes.find((t) => t.id === id);
+      if (!found) return;
+      setColorMode(found.colorMode);
+      try {
+        window.localStorage.setItem('studytrack_color_mode_v2', found.colorMode);
+      } catch {
+        // ignore
+      }
+      const next = { ...DEFAULT_THEME_CONFIG, ...found.config, presetId: found.id };
+      setThemeConfig(next);
+      persistThemeConfig(next);
+    },
+    [persistThemeConfig, savedCustomThemes],
+  );
+
+  const deleteCustomTheme = useCallback((id: string) => {
+    setSavedCustomThemes((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      try {
+        window.localStorage.setItem(SAVED_CUSTOM_THEMES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
       }
       return next;
     });
   }, []);
 
-  const applyThemePreset = useCallback((presetId: string) => {
-    const found = THEME_PRESETS.find((p) => p.id === presetId);
-    if (!found) return;
-    setColorMode(found.colorMode);
-    setSciFiMode(true);
-    try {
-      window.localStorage.setItem('studytrack_color_mode_v2', found.colorMode);
-    } catch {
-      // ignore
-    }
-    const next: ThemeConfig = { presetId: found.id, ...found.config };
-    setThemeConfig(next);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const resetThemeConfig = useCallback(() => {
-    applyThemePreset(THEME_PRESETS[0].id);
-  }, [applyThemePreset]);
+  const importCustomTheme = useCallback(
+    (jsonText: string): { ok: boolean; message: string } => {
+      try {
+        const parsed = JSON.parse(jsonText) as Partial<SavedCustomTheme> & Partial<ThemeConfig>;
+        const cfg: ThemeConfig = parsed.config
+          ? { ...DEFAULT_THEME_CONFIG, ...parsed.config }
+          : { ...DEFAULT_THEME_CONFIG, ...parsed };
+        const mode: 'light' | 'dark' =
+          parsed.colorMode === 'light' || parsed.colorMode === 'dark'
+            ? parsed.colorMode
+            : getRelativeLuminance(cfg.surfaceColor) > 0.45
+              ? 'light'
+              : 'dark';
+        setColorMode(mode);
+        setThemeConfig(cfg);
+        persistThemeConfig(cfg);
+        const importedTheme: SavedCustomTheme = {
+          id: `imported_${Date.now()}`,
+          name: parsed.name || 'Imported WCAG Theme',
+          colorMode: mode,
+          config: cfg,
+          createdAt: Date.now(),
+        };
+        setSavedCustomThemes((prev) => {
+          const next = [importedTheme, ...prev].slice(0, 16);
+          try {
+            window.localStorage.setItem(SAVED_CUSTOM_THEMES_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+        return { ok: true, message: `Imported and applied "${importedTheme.name}".` };
+      } catch {
+        return { ok: false, message: 'Invalid theme JSON. Please paste a valid exported theme.' };
+      }
+    },
+    [persistThemeConfig],
+  );
 
   const stopSpeaking = useCallback(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -620,21 +948,567 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       } catch {
         // ignore
       }
-      announce(next === 'dark' ? 'Dark sci-fi mode enabled.' : 'Light mode enabled.');
+      announce(next === 'dark' ? 'Dark mode enabled.' : 'Light mode enabled.');
       return next;
     });
   }, [announce]);
 
+  const hydrateAccessibilityPreferences = useCallback(
+    (prefs: AccessibilityPreferenceSyncPayload) => {
+      if (prefs.colorMode === 'light' || prefs.colorMode === 'dark') {
+        setColorMode(prefs.colorMode);
+        try {
+          window.localStorage.setItem('studytrack_color_mode_v2', prefs.colorMode);
+        } catch {
+          // ignore
+        }
+      }
+      if (typeof prefs.textScale === 'number' && Number.isFinite(prefs.textScale)) {
+        setTextScale(prefs.textScale);
+      }
+      if (typeof prefs.speechRate === 'number' && Number.isFinite(prefs.speechRate)) {
+        setSpeechRate(Math.max(0.75, Math.min(2.0, prefs.speechRate)));
+      }
+      if (typeof prefs.dyslexiaFriendly === 'boolean') {
+        setDyslexiaFriendly(prefs.dyslexiaFriendly);
+      }
+      if (typeof prefs.highContrast === 'boolean') {
+        setHighContrast(prefs.highContrast);
+      }
+      if (typeof prefs.simplifiedFocusMode === 'boolean') {
+        setSimplifiedFocusMode(prefs.simplifiedFocusMode);
+      }
+      if (typeof prefs.reducedMotion === 'boolean') {
+        setReducedMotion(prefs.reducedMotion);
+      }
+
+      const validFonts: ThemeFontStyle[] = [
+        'modern',
+        'atkinson_easy',
+        'lexend_clear',
+        'editorial_serif',
+        'electric_blue',
+        'notebook_hand',
+        'cyber_mono',
+      ];
+      const nextFont =
+        prefs.fontTheme && validFonts.includes(prefs.fontTheme as ThemeFontStyle)
+          ? (prefs.fontTheme as ThemeFontStyle)
+          : undefined;
+
+      const matchedPreset = prefs.themePresetId
+        ? THEME_PRESETS.find((p) => p.id === prefs.themePresetId)
+        : undefined;
+
+      if (matchedPreset || nextFont) {
+        setThemeConfig((prev) => {
+          const base =
+            matchedPreset && prev.presetId !== matchedPreset.id
+              ? { presetId: matchedPreset.id, ...matchedPreset.config }
+              : prev;
+          const next: ThemeConfig = {
+            ...base,
+            ...(nextFont ? { fontTheme: nextFont } : {}),
+          };
+          persistThemeConfig(next);
+          return next;
+        });
+        if (matchedPreset) {
+          setSciFiMode(matchedPreset.id !== 'atkinson_accessible');
+        }
+      }
+    },
+    [persistThemeConfig, setTextScale],
+  );
+
+  // Track last focused editable field for universal voice input
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement &&
+        !['button', 'submit', 'checkbox', 'radio', 'file', 'color', 'range'].includes(t.type)
+      ) {
+        lastFocusedInputRef.current = t;
+      } else if (t instanceof HTMLTextAreaElement) {
+        lastFocusedInputRef.current = t;
+      }
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => document.removeEventListener('focusin', onFocusIn, true);
+  }, []);
+
+  // Process spoken voice commands and dictation
+  const handleVoicePhrase = useCallback(
+    (rawPhrase: string) => {
+      const phrase = rawPhrase.trim();
+      const lower = phrase.toLowerCase();
+      if (!lower) return;
+
+      const feedback = (msg: string, speakReply = true) => {
+        setLastVoiceCommandFeedback(msg);
+        announce(msg, speakReply);
+      };
+
+      // 1. Dictate / Type into active input field
+      const dictateMatch = phrase.match(/^(?:dictate|type|write|enter)\s+(.+)$/i);
+      if (dictateMatch) {
+        const textToType = dictateMatch[1].trim();
+        const target =
+          (document.activeElement instanceof HTMLInputElement ||
+          document.activeElement instanceof HTMLTextAreaElement
+            ? document.activeElement
+            : lastFocusedInputRef.current) ||
+          (document.querySelector('#main-content input[type="text"], #main-content input[type="search"], #main-content textarea') as
+            | HTMLInputElement
+            | HTMLTextAreaElement
+            | null);
+        if (target) {
+          target.focus();
+          const currentVal = target.value || '';
+          const nextVal = currentVal ? `${currentVal} ${textToType}` : textToType;
+          setElementValueWithReactEvents(target, nextVal);
+          feedback(`Typed: "${textToType}"`, false);
+        } else {
+          feedback('Tap or Tab to a text box first, then say "Dictate" followed by your words.', true);
+        }
+        return;
+      }
+
+      if (/^(clear input|clear text|clear field)$/.test(lower)) {
+        const target =
+          document.activeElement instanceof HTMLInputElement ||
+          document.activeElement instanceof HTMLTextAreaElement
+            ? document.activeElement
+            : lastFocusedInputRef.current;
+        if (target) {
+          setElementValueWithReactEvents(target, '');
+          feedback('Cleared text field.', false);
+        }
+        return;
+      }
+
+      // 2. Click visible button by name ("click <label>" or "press <label>")
+      const clickMatch = lower.match(/^(?:click|press|tap|open button)\s+(.+)$/);
+      if (clickMatch) {
+        const needle = clickMatch[1].trim();
+        const candidates = Array.from(
+          document.querySelectorAll<HTMLElement>('button, a[href], [role="tab"]'),
+        ).filter((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
+        const match = candidates.find((el) => {
+          const text = (el.getAttribute('aria-label') || el.innerText || '').toLowerCase();
+          return text.includes(needle);
+        });
+        if (match) {
+          match.click();
+          feedback(`Activated ${needle}`, false);
+          return;
+        }
+      }
+
+      // 3. Primary Tab Navigation
+      const nav = voiceActionsRef.current.onNavigateTab;
+      if (/(go to|open|show)?\s*(overview|home|dashboard)/.test(lower)) {
+        nav?.('overview');
+        feedback('Opened Overview home.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(classwork|assignments|tasks|homework)/.test(lower)) {
+        nav?.('classwork');
+        feedback('Opened Classwork tasks.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(resources|developer library|coding links)/.test(lower)) {
+        nav?.('library', 'resources');
+        feedback('Opened Developer Resource Library.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(smart notes|notebook)/.test(lower)) {
+        nav?.('library', 'notebook');
+        feedback('Opened Smart Notes.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(library|materials|pdf|files)/.test(lower)) {
+        nav?.('library', 'materials');
+        feedback('Opened Study Library.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(study roadmap|roadmap|study plan)/.test(lower)) {
+        nav?.('tutor', 'roadmap');
+        feedback('Opened Study Roadmap.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(audio lesson|podcast|listen)/.test(lower)) {
+        nav?.('tutor', 'audio');
+        feedback('Opened Audio Lesson Studio.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(shorts|tiktok|feed|reels)/.test(lower)) {
+        nav?.('tutor', 'shorts');
+        feedback('Opened Bite-Sized Study Feed.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(tutor|study sets|flashcards|quiz)/.test(lower)) {
+        nav?.('tutor', 'studysets');
+        feedback('Opened Tutor and Study Sets.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(visual lab|3d|hologram|anatomy|code preview)/.test(lower)) {
+        nav?.('studio');
+        feedback('Opened 3D Visual Lab.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(meetings|live class|zoom|google meet)/.test(lower)) {
+        nav?.('meetings');
+        feedback('Opened Live Meetings.');
+        return;
+      }
+      if (/(go to|open|show)?\s*(schedule|calendar|gmail|workspace)/.test(lower)) {
+        nav?.('workspace', lower.includes('gmail') ? 'gmail' : 'schedule');
+        feedback('Opened Workspace schedule.');
+        return;
+      }
+
+      // 4. Theme, Accessibility & Tour Controls
+      if (/(open|show)?\s*(theme|colors|wallpaper|firefox color|appearance)/.test(lower)) {
+        setThemeEditorOpen(true);
+        feedback('Opened Theme and Color Studio.');
+        return;
+      }
+      if (/(close theme|close modal|close studio|close menu|close dialog)/.test(lower)) {
+        setThemeEditorOpen(false);
+        setShortcutsOpen(false);
+        feedback('Closed panel.');
+        return;
+      }
+      if (/dark mode|switch to dark|night mode/.test(lower)) {
+        setColorMode('dark');
+        try {
+          window.localStorage.setItem('studytrack_color_mode_v2', 'dark');
+        } catch {
+          // ignore
+        }
+        feedback('Dark mode enabled.');
+        return;
+      }
+      if (/light mode|switch to light|day mode/.test(lower)) {
+        setColorMode('light');
+        try {
+          window.localStorage.setItem('studytrack_color_mode_v2', 'light');
+        } catch {
+          // ignore
+        }
+        feedback('Light mode enabled.');
+        return;
+      }
+      if (/high contrast|toggle contrast/.test(lower)) {
+        setHighContrast((prev) => {
+          const next = !prev;
+          feedback(next ? 'High contrast enabled.' : 'High contrast disabled.');
+          return next;
+        });
+        return;
+      }
+      if (/larger text|bigger text|increase text|zoom in|bigger font/.test(lower)) {
+        setTextScaleState((prev) => {
+          const next = Number(Math.min(1.5, prev + 0.1).toFixed(2));
+          try {
+            window.localStorage.setItem(TEXT_SCALE_STORAGE_KEY, String(next));
+          } catch {
+            // ignore
+          }
+          feedback(`Text size set to ${Math.round(next * 100)} percent.`);
+          return next;
+        });
+        return;
+      }
+      if (/smaller text|decrease text|zoom out|smaller font/.test(lower)) {
+        setTextScaleState((prev) => {
+          const next = Number(Math.max(0.85, prev - 0.1).toFixed(2));
+          try {
+            window.localStorage.setItem(TEXT_SCALE_STORAGE_KEY, String(next));
+          } catch {
+            // ignore
+          }
+          feedback(`Text size set to ${Math.round(next * 100)} percent.`);
+          return next;
+        });
+        return;
+      }
+      if (/reset text|normal text|default size/.test(lower)) {
+        setTextScale(1);
+        feedback('Text size reset to 100 percent.');
+        return;
+      }
+      if (/easy read|dyslexia/.test(lower)) {
+        setDyslexiaFriendly((prev) => {
+          const next = !prev;
+          feedback(next ? 'Easy-read dyslexia spacing on.' : 'Standard spacing restored.');
+          return next;
+        });
+        return;
+      }
+      if (/simple mode|focus mode|big buttons/.test(lower)) {
+        setSimplifiedFocusMode((prev) => {
+          const next = !prev;
+          feedback(next ? 'Simplified focus mode on.' : 'Simplified focus mode off.');
+          return next;
+        });
+        return;
+      }
+      if (/read page|read aloud|what is on screen/.test(lower)) {
+        voiceActionsRef.current.onReadPage?.();
+        setLastVoiceCommandFeedback('Reading current screen aloud.');
+        return;
+      }
+      if (/stop speaking|stop audio|be quiet|silence/.test(lower)) {
+        stopSpeaking();
+        setLastVoiceCommandFeedback('Stopped audio.');
+        return;
+      }
+      if (/guided tour|start tour|help me|walkthrough/.test(lower)) {
+        voiceActionsRef.current.onStartTour?.();
+        feedback('Starting interactive guided tour.');
+        return;
+      }
+      if (/shortcuts|keyboard guide/.test(lower)) {
+        setShortcutsOpen(true);
+        feedback('Opened keyboard shortcuts guide.');
+        return;
+      }
+      if (/add task|new task|new assignment/.test(lower)) {
+        voiceActionsRef.current.onOpenAddModal?.();
+        feedback('Opened Add Task dialog.');
+        return;
+      }
+      if (/scroll down|page down/.test(lower)) {
+        window.scrollBy({ top: Math.round(window.innerHeight * 0.65), behavior: 'smooth' });
+        feedback('Scrolled down.', false);
+        return;
+      }
+      if (/scroll up|page up/.test(lower)) {
+        window.scrollBy({ top: -Math.round(window.innerHeight * 0.65), behavior: 'smooth' });
+        feedback('Scrolled up.', false);
+        return;
+      }
+      if (/top of page|scroll to top|go to top/.test(lower)) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        feedback('Scrolled to top.', false);
+        return;
+      }
+      if (/stop listening|turn off voice|voice off/.test(lower)) {
+        setVoiceNavEnabledState(false);
+        voiceNavEnabledRef.current = false;
+        recognitionRef.current?.stop();
+        feedback('Voice navigation turned off.');
+        return;
+      }
+
+      // If an editable input is focused right now, treat natural speech as dictation!
+      if (
+        document.activeElement instanceof HTMLInputElement ||
+        document.activeElement instanceof HTMLTextAreaElement
+      ) {
+        const el = document.activeElement;
+        if (!['button', 'submit', 'checkbox', 'radio', 'file', 'color', 'range'].includes(el.type)) {
+          const nextVal = el.value ? `${el.value} ${phrase}` : phrase;
+          setElementValueWithReactEvents(el, nextVal);
+          feedback(`Dictated: "${phrase}"`, false);
+          return;
+        }
+      }
+
+      setLastVoiceCommandFeedback(
+        `Heard "${phrase}". Try: "Open Library", "Dark mode", "Larger text", "Read page", or "Dictate ..."`,
+      );
+    },
+    [announce, setTextScale, stopSpeaking],
+  );
+
+  // Manage continuous Web Speech Recognition when voiceNavEnabled is on
+  useEffect(() => {
+    voiceNavEnabledRef.current = voiceNavEnabled;
+    if (!voiceNavEnabled) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+      return;
+    }
+
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setVoiceNavEnabledState(false);
+      setLastVoiceCommandFeedback(
+        'Voice navigation requires Chrome, Edge, or Safari Web Speech support.',
+      );
+      return;
+    }
+
+    const rec = new Ctor();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    recognitionRef.current = rec;
+
+    rec.onresult = (event) => {
+      let interim = '';
+      for (let i = event.results.length - 1; i >= 0; i--) {
+        const result = event.results[i];
+        const transcript = result[0]?.transcript || '';
+        if (result.isFinal) {
+          setVoiceTranscript(transcript.trim());
+          handleVoicePhrase(transcript);
+          break;
+        } else {
+          interim = transcript;
+          setVoiceTranscript(interim.trim());
+          break;
+        }
+      }
+    };
+
+    rec.onerror = (ev) => {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        setVoiceNavEnabledState(false);
+        voiceNavEnabledRef.current = false;
+        setLastVoiceCommandFeedback('Microphone permission denied for voice navigation.');
+      }
+    };
+
+    rec.onend = () => {
+      if (voiceNavEnabledRef.current) {
+        try {
+          rec.start();
+        } catch {
+          // ignore restart race
+        }
+      }
+    };
+
+    try {
+      rec.start();
+      setLastVoiceCommandFeedback(
+        'Listening for commands ("Open Tutor", "Dark mode", "Larger text", "Dictate ...")',
+      );
+    } catch {
+      setVoiceNavEnabledState(false);
+    }
+
+    return () => {
+      try {
+        rec.onend = null;
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    };
+  }, [voiceNavEnabled, handleVoicePhrase]);
+
+  const setVoiceNavEnabled = useCallback(
+    (enabled: boolean) => {
+      if (enabled && !voiceNavSupported) {
+        announce('Voice commands are not supported in this browser.', true);
+        return;
+      }
+      setVoiceNavEnabledState(enabled);
+      announce(
+        enabled
+          ? 'Hands-free voice navigation started. Say Go to Library, Dark mode, Larger text, or Dictate.'
+          : 'Voice navigation stopped.',
+        talkBackEnabled,
+      );
+    },
+    [announce, talkBackEnabled, voiceNavSupported],
+  );
+
+  // One-shot dictation into currently focused input/textarea
+  const triggerVoiceInputForFocused = useCallback(() => {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      announce('Voice typing is not supported in this browser.', true);
+      return;
+    }
+    const target =
+      (document.activeElement instanceof HTMLInputElement ||
+      document.activeElement instanceof HTMLTextAreaElement
+        ? document.activeElement
+        : lastFocusedInputRef.current) ||
+      (document.querySelector('#main-content input[type="text"], #main-content input[type="search"], #main-content textarea') as
+        | HTMLInputElement
+        | HTMLTextAreaElement
+        | null);
+
+    if (!target) {
+      announce('Select or tap any text box first to use voice input.', true);
+      return;
+    }
+    target.focus();
+
+    const rec = new Ctor();
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.lang = 'en-US';
+    setVoiceDictationActive(true);
+
+    rec.onresult = (event) => {
+      const result = event.results[0]?.[0]?.transcript?.trim();
+      if (result) {
+        const nextVal = target.value ? `${target.value} ${result}` : result;
+        setElementValueWithReactEvents(target, nextVal);
+        setLastVoiceCommandFeedback(`Voice typed: "${result}"`);
+      }
+    };
+    rec.onerror = () => setVoiceDictationActive(false);
+    rec.onend = () => setVoiceDictationActive(false);
+
+    try {
+      rec.start();
+    } catch {
+      setVoiceDictationActive(false);
+    }
+  }, [announce]);
+
+  // Apply root classes, text scaling, fonts, and Firefox Color WCAG CSS variables
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('wcag-high-contrast', highContrast);
     root.classList.toggle('wcag-large-text', largeText);
+    root.classList.toggle('wcag-dyslexia-mode', dyslexiaFriendly);
+    root.classList.toggle('wcag-focus-mode', simplifiedFocusMode);
+    root.classList.toggle('wcag-reduced-motion', reducedMotion);
     root.classList.toggle('dark', colorMode === 'dark');
-    root.classList.toggle('scifi-theme', sciFiMode);
+    root.classList.toggle('scifi-theme', sciFiMode && !simplifiedFocusMode);
+
+    // Smooth adjustable root font size (85% - 150%)
+    root.style.fontSize = `${Math.round(textScale * 100)}%`;
+
+    try {
+      window.localStorage.setItem('studytrack_dyslexia_mode', dyslexiaFriendly ? '1' : '0');
+      window.localStorage.setItem('studytrack_focus_mode', simplifiedFocusMode ? '1' : '0');
+      window.localStorage.setItem(REDUCED_MOTION_STORAGE_KEY, reducedMotion ? '1' : '0');
+    } catch {
+      // ignore storage failure
+    }
+
     root.dataset.surfaceStyle = themeConfig.surfaceStyle;
     root.dataset.goldAccents = themeConfig.metallicGoldAccents ? 'on' : 'off';
     root.dataset.fontTheme = themeConfig.fontTheme || 'modern';
     root.dataset.iconPack = themeConfig.iconPack || 'lucide_neon';
+    root.dataset.customPalette = themeConfig.customPaletteEnabled ? 'on' : 'off';
+
+    const surfaceHex = themeConfig.surfaceColor || (colorMode === 'dark' ? '#0f172a' : '#ffffff');
+    const safeTextHex = themeConfig.enforceWcagContrast
+      ? autoFixTextContrast(surfaceHex, themeConfig.textColor || '#f8fafc', 7.0)
+      : themeConfig.textColor || (colorMode === 'dark' ? '#f8fafc' : '#0f172a');
+    const safeAccentHex = themeConfig.enforceWcagContrast
+      ? ensureAccentContrast(surfaceHex, themeConfig.accentColor || themeConfig.neonPrimary, 4.5)
+      : themeConfig.accentColor || themeConfig.neonPrimary;
 
     root.style.setProperty('--theme-neon-1', themeConfig.neonPrimary);
     root.style.setProperty('--theme-neon-2', themeConfig.neonSecondary);
@@ -643,8 +1517,25 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--theme-glass-blur', `${themeConfig.glassBlurPx}px`);
     root.style.setProperty('--theme-glass-opacity', String(themeConfig.glassOpacity));
     root.style.setProperty('--theme-solid-bg', themeConfig.solidColor);
-  }, [colorMode, highContrast, largeText, sciFiMode, themeConfig]);
 
+    root.style.setProperty('--theme-surface-bg', surfaceHex);
+    root.style.setProperty('--theme-surface-rgb', hexToRgbTriplet(surfaceHex, '15, 23, 42'));
+    root.style.setProperty('--theme-text-color', safeTextHex);
+    root.style.setProperty('--theme-accent-color', safeAccentHex);
+    root.style.setProperty('--theme-accent-rgb', hexToRgbTriplet(safeAccentHex, '34, 211, 238'));
+  }, [
+    colorMode,
+    dyslexiaFriendly,
+    highContrast,
+    largeText,
+    reducedMotion,
+    sciFiMode,
+    simplifiedFocusMode,
+    textScale,
+    themeConfig,
+  ]);
+
+  // TalkBack focus reader
   useEffect(() => {
     if (!talkBackEnabled) return;
 
@@ -656,7 +1547,9 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       const label = extractAccessibleElementLabel(target);
       const role = target.getAttribute('role');
       const isTab = role === 'tab';
-      const isSelected = target.getAttribute('aria-selected') === 'true' || target.getAttribute('aria-current') === 'page';
+      const isSelected =
+        target.getAttribute('aria-selected') === 'true' ||
+        target.getAttribute('aria-current') === 'page';
       const prefix = isTab ? (isSelected ? 'Selected tab: ' : 'Tab: ') : '';
       const spoken = `${prefix}${label}`;
       setLiveAnnouncement(spoken);
@@ -667,6 +1560,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('focusin', handleFocusIn);
   }, [talkBackEnabled, speakWithBrowser]);
 
+  // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -691,6 +1585,18 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
           announce(next ? 'High contrast mode on.' : 'High contrast mode off.');
           return next;
         });
+      } else if (event.altKey && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        setVoiceNavEnabled(!voiceNavEnabled);
+      } else if (event.altKey && event.key.toLowerCase() === 'm') {
+        event.preventDefault();
+        triggerVoiceInputForFocused();
+      } else if (event.altKey && (event.key === '=' || event.key === '+')) {
+        event.preventDefault();
+        setTextScale(textScale + 0.05);
+      } else if (event.altKey && event.key === '-') {
+        event.preventDefault();
+        setTextScale(textScale - 0.05);
       } else if (event.key === 'Escape') {
         if (themeEditorOpen) {
           setThemeEditorOpen(false);
@@ -708,11 +1614,16 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     announce,
     isSpeaking,
     setTalkBackEnabled,
+    setTextScale,
+    setVoiceNavEnabled,
     shortcutsOpen,
     stopSpeaking,
     talkBackEnabled,
+    textScale,
     themeEditorOpen,
     toggleColorMode,
+    triggerVoiceInputForFocused,
+    voiceNavEnabled,
   ]);
 
   useEffect(() => {
@@ -730,6 +1641,14 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
         setHighContrast,
         largeText,
         setLargeText,
+        textScale,
+        setTextScale,
+        dyslexiaFriendly,
+        setDyslexiaFriendly,
+        simplifiedFocusMode,
+        setSimplifiedFocusMode,
+        reducedMotion,
+        setReducedMotion,
         colorMode,
         setColorMode,
         toggleColorMode,
@@ -741,6 +1660,11 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
         updateThemeConfig,
         applyThemePreset,
         resetThemeConfig,
+        savedCustomThemes,
+        saveCustomTheme,
+        applyCustomTheme,
+        deleteCustomTheme,
+        importCustomTheme,
         themeEditorOpen,
         setThemeEditorOpen,
         speechRate,
@@ -753,6 +1677,15 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
         stopSpeaking,
         shortcutsOpen,
         setShortcutsOpen,
+        voiceNavSupported,
+        voiceNavEnabled,
+        setVoiceNavEnabled,
+        voiceDictationActive,
+        triggerVoiceInputForFocused,
+        voiceTranscript,
+        lastVoiceCommandFeedback,
+        registerVoiceActions,
+        hydrateAccessibilityPreferences,
       }}
     >
       {children}

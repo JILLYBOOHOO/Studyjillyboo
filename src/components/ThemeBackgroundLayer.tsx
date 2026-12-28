@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useAccessibility } from './AccessibilityContext';
 
 export function ThemeBackgroundLayer() {
-  const { themeConfig, colorMode, sciFiMode, highContrast } = useAccessibility();
+  const { themeConfig, colorMode, sciFiMode, highContrast, reducedMotion: userReducedMotion } =
+    useAccessibility();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [mediaError, setMediaError] = useState(false);
   const [lowDataMode, setLowDataMode] = useState(() =>
@@ -33,7 +34,8 @@ export function ThemeBackgroundLayer() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotion =
+      userReducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let width = window.innerWidth;
     let height = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -137,6 +139,7 @@ export function ThemeBackgroundLayer() {
     themeConfig.metallicGoldAccents,
     themeConfig.neonPrimary,
     themeConfig.neonSecondary,
+    userReducedMotion,
   ]);
 
   if (highContrast) {

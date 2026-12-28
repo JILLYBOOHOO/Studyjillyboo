@@ -10,6 +10,7 @@ import {
   FileCode2,
   FileText,
   FolderOpen,
+  Headphones,
   Image as ImageIcon,
   Loader2,
   Mic,
@@ -20,8 +21,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { DevResourceLibraryPanel } from './DevResourceLibraryPanel';
 import { ExtensionHubPanel } from './ExtensionHubPanel';
 import { MathText } from './MathText';
+import { PdfAnnotatorPanel } from './PdfAnnotatorPanel';
 import { SmartNotebookPanel } from './SmartNotebookPanel';
 import { SnipStudioPanel } from './SnipStudioPanel';
 import { VideoCatchUpPanel } from './VideoCatchUpPanel';
@@ -29,12 +32,17 @@ import {
   LiveVoiceVisualizer,
   VoiceMemoResultVisualizer,
 } from './VoiceMemoVisualizer';
+import { savePdfBlob } from '../lib/pdfStorage';
 import type {
   ClassworkItem,
   ClassworkType,
   Course,
+  DevResourceItem,
   LectureAnalysis,
+  ModuleAnnotation,
   ModuleGuide,
+  PdfAnnotationColor,
+  PdfAnnotationKind,
   SmartClipAnalysis,
   SmartNoteCard,
 } from '../types';
@@ -61,7 +69,13 @@ export type LibrarySelection =
   | { kind: 'module'; id: string }
   | null;
 
-export type LibrarySubTab = 'materials' | 'video' | 'snip' | 'notebook' | 'extension';
+export type LibrarySubTab =
+  | 'materials'
+  | 'resources'
+  | 'video'
+  | 'snip'
+  | 'notebook'
+  | 'extension';
 
 interface LibraryViewProps {
   studentName: string;
@@ -93,9 +107,32 @@ interface LibraryViewProps {
   onAddTask: (task: Omit<ClassworkItem, 'id' | 'createdAt'>) => Promise<void>;
   onDeleteLecture: (lectureId: string) => Promise<void>;
   onDeleteModule: (moduleId: string) => Promise<void>;
+  moduleAnnotations: ModuleAnnotation[];
+  onCreateModuleAnnotation: (
+    annotation: Omit<ModuleAnnotation, 'id' | 'createdAt'>,
+  ) => Promise<string>;
+  onUpdateModuleAnnotation: (
+    annotationId: string,
+    updates: {
+      noteText?: string;
+      color?: PdfAnnotationColor;
+      anchorX?: number;
+      anchorY?: number;
+    },
+    kind?: PdfAnnotationKind,
+  ) => Promise<void>;
+  onDeleteModuleAnnotation: (annotationId: string) => Promise<void>;
+  devResources: DevResourceItem[];
+  initialResourceQuery?: string;
+  onCreateDevResource: (
+    resource: Omit<DevResourceItem, 'id' | 'createdAt' | 'isBuiltIn'>,
+  ) => Promise<string>;
+  onDeleteDevResource: (resourceId: string) => Promise<void>;
+  onListenInAudioCoach: (topic: string, courseCode?: string) => void;
   onAskChatbotWithContext: (courseCode: string, question: string) => void;
   onStartCoachWithMaterial: (courseCode: string, materialId: string, topicFocus: string) => void;
   onStartQuizWithMaterial: (courseCode: string, materialId: string, topicFocus: string) => void;
+  onOpenMasteryRoadmap?: () => void;
 }
 
 export function LibraryView({
@@ -122,9 +159,19 @@ export function LibraryView({
   onAddTask,
   onDeleteLecture,
   onDeleteModule,
+  moduleAnnotations,
+  onCreateModuleAnnotation,
+  onUpdateModuleAnnotation,
+  onDeleteModuleAnnotation,
+  devResources,
+  initialResourceQuery = '',
+  onCreateDevResource,
+  onDeleteDevResource,
+  onListenInAudioCoach,
   onAskChatbotWithContext,
   onStartCoachWithMaterial,
   onStartQuizWithMaterial,
+  onOpenMasteryRoadmap,
 }: LibraryViewProps) {
   const [uploadKind, setUploadKind] = useState<'lecture' | 'module' | 'screenshot'>('lecture');
   const [courseChoice, setCourseChoice] = useState('AUTO');
@@ -153,6 +200,7 @@ export function LibraryView({
   const [editTitle, setEditTitle] = useState('');
   const [editKeywords, setEditKeywords] = useState('');
   const [savingOrg, setSavingOrg] = useState(false);
+  const [moduleViewMode, setModuleViewMode] = useState<'document' | 'breakdown'>('breakdown');
 
   // Voice Memo MediaRecorder + Web Audio & Speech visualization state
   const [voiceState, setVoiceState] = useState<'idle' | 'recording' | 'transcribing'>('idle');
@@ -198,7 +246,12 @@ export function LibraryView({
     setEditingOrg(false);
     setRevealedAnswers({});
     setCopiedModuleText(false);
-  }, [selectedItem?.kind, selectedItem?.id]);
+    if (activeModule) {
+      setModuleViewMode(
+        activeModule.fileName.toLowerCase().endsWith('.pdf') ? 'document' : 'breakdown',
+      );
+    }
+  }, [selectedItem?.kind, selectedItem?.id, activeModule?.id]);
 
   useEffect(() => {
     const urls = screenshotFiles.map((file) => URL.createObjectURL(file));
@@ -698,6 +751,13 @@ export function LibraryView({
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || 'Failed to analyze module file.');
         const newId = await onSaveModule(data);
+        if (
+          selectedFile &&
+          (selectedFile.type === 'application/pdf' ||
+            selectedFile.name.toLowerCase().endsWith('.pdf'))
+        ) {
+          await savePdfBlob(newId, selectedFile.name, selectedFile);
+        }
         onSelectItem({ kind: 'module', id: newId });
       }
 
@@ -822,6 +882,17 @@ export function LibraryView({
             </button>
             <button
               type="button"
+              onClick={() => setLibrarySubTab('resources')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                librarySubTab === 'resources'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Dev &amp; AI Resources
+            </button>
+            <button
+              type="button"
               onClick={() => setLibrarySubTab('video')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 librarySubTab === 'video'
@@ -938,6 +1009,36 @@ export function LibraryView({
           }
           onDismiss={() => setVoiceSavedResult(null)}
         />
+      )}
+
+      {librarySubTab === 'resources' && (
+        <div className="space-y-4">
+          {onOpenMasteryRoadmap && (
+            <div className="rounded-xl border border-indigo-200 dark:border-cyan-500/30 bg-indigo-50/70 dark:bg-slate-900/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-700 dark:text-slate-200">
+                <span className="font-bold text-slate-900 dark:text-white">
+                  Need verified resources for a syllabus or topic?
+                </span>{' '}
+                Generate a Mastery Roadmap to auto-curate reputable links directly into this Library.
+              </div>
+              <button
+                type="button"
+                onClick={onOpenMasteryRoadmap}
+                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white whitespace-nowrap shrink-0"
+              >
+                Open Mastery Roadmap Builder
+              </button>
+            </div>
+          )}
+          <DevResourceLibraryPanel
+            userResources={devResources}
+            initialSearchQuery={initialResourceQuery}
+            onCreateResource={onCreateDevResource}
+            onDeleteResource={onDeleteDevResource}
+            onSaveSmartNote={onSaveNote}
+            onListenToTopic={onListenInAudioCoach}
+          />
+        </div>
       )}
 
       {librarySubTab === 'video' && (
@@ -1481,6 +1582,10 @@ export function LibraryView({
                           const isSelected =
                             selectedItem?.kind === item.kind &&
                             selectedItem.id === item.data.id;
+                          const annCount =
+                            item.kind === 'module'
+                              ? moduleAnnotations.filter((a) => a.moduleId === item.data.id).length
+                              : 0;
                           return (
                             <div
                               key={`${item.kind}-${item.data.id}`}
@@ -1506,6 +1611,11 @@ export function LibraryView({
                                     <FileCode2 className="w-3.5 h-3.5 text-blue-700 shrink-0" />
                                   )}
                                   <span className="truncate">{item.data.fileName}</span>
+                                  {annCount > 0 && (
+                                    <span className="shrink-0 text-[11px] font-medium text-blue-700">
+                                      · {annCount} {annCount === 1 ? 'note' : 'notes'}
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="text-sm font-medium text-slate-900 line-clamp-2">
                                   {item.data.title}
@@ -1589,6 +1699,17 @@ export function LibraryView({
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       Edit Tags
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = activeLecture || activeModule!;
+                        onListenInAudioCoach(target.title, target.courseCode);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap"
+                    >
+                      <Headphones className="w-3.5 h-3.5 text-blue-700" />
+                      Hear Lesson
                     </button>
                     <button
                       type="button"
@@ -1898,7 +2019,67 @@ export function LibraryView({
                 </div>
               ) : (
                 activeModule && (
-                  <div className="space-y-7">
+                  <div className="space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => setModuleViewMode('document')}
+                          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                            moduleViewMode === 'document'
+                              ? 'bg-white text-slate-900 shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Document &amp; Annotations (
+                          {moduleAnnotations.filter((a) => a.moduleId === activeModule.id).length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setModuleViewMode('breakdown')}
+                          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                            moduleViewMode === 'breakdown'
+                              ? 'bg-white text-slate-900 shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Study Breakdown
+                        </button>
+                      </div>
+                    </div>
+
+                    {moduleViewMode === 'document' ? (
+                      <PdfAnnotatorPanel
+                        module={activeModule}
+                        annotations={moduleAnnotations}
+                        onCreateAnnotation={onCreateModuleAnnotation}
+                        onUpdateAnnotation={onUpdateModuleAnnotation}
+                        onDeleteAnnotation={onDeleteModuleAnnotation}
+                        onSaveToNotebook={async (title, content, courseCode) => {
+                          await onSaveNote({
+                            courseCode: courseCode || activeModule.courseCode,
+                            title,
+                            cardType: 'note',
+                            colorTag: 'amber',
+                            pinned: false,
+                            content,
+                            codeLanguage: 'python',
+                            codeSettings: {
+                              theme: 'dark',
+                              showLineNumbers: true,
+                              wordWrap: false,
+                              fontSize: 'md',
+                            },
+                            checklistItems: [],
+                            keywords: activeModule.keywords || [],
+                            reminderAt: '',
+                            sourceLabel: `PDF Annotation · ${activeModule.fileName}`,
+                            taxonomyFolder: 'School',
+                          });
+                        }}
+                      />
+                    ) : (
+                      <div className="space-y-7">
                     <MathText
                       text={activeModule.overview}
                       className="text-sm text-slate-700 leading-relaxed"
@@ -1991,6 +2172,8 @@ export function LibraryView({
                         <pre className="text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">
                           {activeModule.extractedTextPreview}
                         </pre>
+                      </div>
+                    )}
                       </div>
                     )}
                   </div>

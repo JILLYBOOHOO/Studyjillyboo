@@ -1,15 +1,23 @@
 import { useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  Copy,
+  Download,
   Film,
   Image as ImageIcon,
   Layers,
   MousePointer2,
   Palette,
   RotateCcw,
+  Save,
+  ShieldAlert,
+  ShieldCheck,
   Smile,
   Sparkles,
+  Trash2,
   Type as TypeIcon,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -28,6 +36,12 @@ import {
   LUCIDE_ICON_CHOICES,
   type EditableIconSlot,
 } from '../lib/customIcons';
+import {
+  autoFixTextContrast,
+  ensureAccentContrast,
+  getContrastRatio,
+  getWcagGrade,
+} from '../lib/themeContrast';
 
 const CURATED_GRADIENTS: Array<{
   label: string;
@@ -75,12 +89,22 @@ export function ThemeEditorModal() {
     updateThemeConfig,
     applyThemePreset,
     resetThemeConfig,
+    savedCustomThemes,
+    saveCustomTheme,
+    applyCustomTheme,
+    deleteCustomTheme,
+    importCustomTheme,
     colorMode,
     setColorMode,
     sciFiMode,
     setSciFiMode,
     customCursorEnabled,
     setCustomCursorEnabled,
+    textScale,
+    setTextScale,
+    reducedMotion,
+    setReducedMotion,
+    announce,
   } = useAccessibility();
 
   const [imageUrlDraft, setImageUrlDraft] = useState(themeConfig.backgroundImageUrl);
@@ -88,11 +112,66 @@ export function ThemeEditorModal() {
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [selectedIconSlot, setSelectedIconSlot] = useState<EditableIconSlot>('overview');
   const [customSymbolInput, setCustomSymbolInput] = useState('');
+  const [customThemeName, setCustomThemeName] = useState('');
+  const [importJsonText, setImportJsonText] = useState('');
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [studioStatus, setStudioStatus] = useState<string | null>(null);
+
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const activeVideoBlobRef = useRef<string | null>(null);
 
   if (!themeEditorOpen) return null;
+
+  const surfaceHex = themeConfig.surfaceColor || (colorMode === 'dark' ? '#0f172a' : '#ffffff');
+  const textHex = themeConfig.textColor || (colorMode === 'dark' ? '#f8fafc' : '#0f172a');
+  const accentHex = themeConfig.accentColor || themeConfig.neonPrimary;
+
+  const textRatio = getContrastRatio(surfaceHex, textHex);
+  const accentRatio = getContrastRatio(surfaceHex, accentHex);
+  const textGrade = getWcagGrade(textRatio);
+  const accentGrade = getWcagGrade(accentRatio);
+
+  const handleAutoFixWcag = () => {
+    const fixedText = autoFixTextContrast(surfaceHex, textHex, 7.0);
+    const fixedAccent = ensureAccentContrast(surfaceHex, accentHex, 4.5);
+    updateThemeConfig({
+      customPaletteEnabled: true,
+      textColor: fixedText,
+      accentColor: fixedAccent,
+      neonPrimary: fixedAccent,
+      enforceWcagContrast: true,
+    });
+    setStudioStatus('Adjusted text and accent colors to meet WCAG AAA / AA contrast.');
+    announce('Theme colors adjusted to meet WCAG accessible contrast.');
+  };
+
+  const handleSaveCustomTheme = () => {
+    const saved = saveCustomTheme(customThemeName);
+    setCustomThemeName('');
+    setStudioStatus(`Saved custom theme "${saved.name}".`);
+    announce(`Saved custom theme ${saved.name}.`);
+  };
+
+  const handleCopyThemeJson = async () => {
+    const payload = JSON.stringify(
+      {
+        name: customThemeName.trim() || 'My StudyTrack WCAG Theme',
+        colorMode,
+        config: themeConfig,
+      },
+      null,
+      2,
+    );
+    try {
+      await navigator.clipboard.writeText(payload);
+      setStudioStatus('Copied your theme JSON to clipboard! Share or back it up anywhere.');
+    } catch {
+      setImportJsonText(payload);
+      setShowImportBox(true);
+      setStudioStatus('Theme JSON ready below — copy or edit it directly.');
+    }
+  };
 
   const handleImageFileUpload = (file: File | undefined) => {
     if (!file) return;
@@ -153,41 +232,67 @@ export function ThemeEditorModal() {
     { id: 'solid', label: 'Solid' },
     { id: 'gradient', label: 'Gradient' },
     { id: 'notebook_paper', label: 'Notebook' },
-    { id: 'image', label: 'Image' },
+    { id: 'image', label: 'Wallpaper' },
     { id: 'video', label: 'Video' },
     { id: 'ambient_canvas', label: 'Prism FX' },
   ];
 
-  const fontOptions: Array<{ id: ThemeFontStyle; label: string; sample: string; previewStyle: string }> = [
+  const fontOptions: Array<{
+    id: ThemeFontStyle;
+    label: string;
+    sample: string;
+    fontFamily?: string;
+    badge?: string;
+  }> = [
     {
       id: 'modern',
       label: 'Modern Clean',
       sample: 'StudyTrack AI',
-      previewStyle: 'font-sans font-bold',
+      fontFamily: '"DM Sans", sans-serif',
+    },
+    {
+      id: 'atkinson_easy',
+      label: 'Atkinson Easy-Read',
+      sample: 'Clear 0O1Il Letters',
+      fontFamily: '"Atkinson Hyperlegible", sans-serif',
+      badge: 'Low-Vision',
+    },
+    {
+      id: 'lexend_clear',
+      label: 'Lexend Fluency',
+      sample: 'Easy Reading Flow',
+      fontFamily: '"Lexend", sans-serif',
+      badge: 'Dyslexia',
+    },
+    {
+      id: 'editorial_serif',
+      label: 'Editorial Serif',
+      sample: 'Academic Paper',
+      fontFamily: '"Merriweather", Georgia, serif',
     },
     {
       id: 'electric_blue',
-      label: 'Electric Blue (Orbitron)',
+      label: 'Electric Blue Orbitron',
       sample: 'STUDYTRACK AI',
-      previewStyle: 'font-bold tracking-wider text-cyan-400',
+      fontFamily: '"Orbitron", sans-serif',
     },
     {
       id: 'notebook_hand',
       label: 'Notebook Stationery',
       sample: 'Study Notes',
-      previewStyle: 'italic font-semibold',
+      fontFamily: '"Caveat", cursive',
     },
     {
       id: 'cyber_mono',
       label: 'Cyber Terminal Mono',
       sample: 'SYS://STUDY',
-      previewStyle: 'font-mono font-bold',
+      fontFamily: '"JetBrains Mono", monospace',
     },
   ];
 
   const iconPackOptions: Array<{ id: IconPackStyle; label: string; desc: string }> = [
     { id: 'lucide_neon', label: 'Cyber Neon', desc: 'Crisp glowing HUD vectors' },
-    { id: 'emoji_playful', label: 'Playful Emoji', desc: 'Colorful 🏠 📦 🧠 stationery icons' },
+    { id: 'emoji_playful', label: 'Playful Emoji', desc: 'Colorful stationery icons' },
     { id: 'minimal_mono', label: 'Minimal Mono', desc: 'Clean focused monochrome' },
   ];
 
@@ -219,7 +324,7 @@ export function ThemeEditorModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="theme-studio-title"
@@ -229,25 +334,28 @@ export function ThemeEditorModal() {
     >
       <div className="w-full max-w-md h-full bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border-l border-slate-200 dark:border-cyan-500/30 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-indigo-600 text-white flex items-center justify-center shrink-0">
               <Palette className="w-4 h-4" />
             </div>
-            <div>
-              <h2 id="theme-studio-title" className="text-base font-bold text-slate-900 dark:text-white">
-                Theme &amp; Backdrop Studio
+            <div className="min-w-0">
+              <h2
+                id="theme-studio-title"
+                className="text-base font-bold text-slate-900 dark:text-white truncate"
+              >
+                Theme &amp; WCAG Color Studio
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Live preview updates across every page
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                Firefox Color-style builder with live WCAG AA/AAA check
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={resetThemeConfig}
-              title="Reset theme to default"
+              aria-label="Reset theme to default"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -265,9 +373,353 @@ export function ThemeEditorModal() {
         </div>
 
         {/* Scrollable Controls */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
-          {/* 1. Curated Sci-Fi & Editorial Presets */}
-          <section className="space-y-2.5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-6">
+          {/* 0. Live Firefox Color-Style WCAG Theme Creator */}
+          <section className="space-y-3 p-3.5 rounded-2xl border border-cyan-500/35 bg-slate-50/80 dark:bg-slate-900/75">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-slate-800 dark:text-cyan-200 flex items-center gap-1.5">
+                <Wand2 className="w-3.5 h-3.5 text-cyan-500" />
+                Firefox Color · Live WCAG Theme Creator
+              </h3>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(themeConfig.customPaletteEnabled)}
+                  onChange={(e) =>
+                    updateThemeConfig({ customPaletteEnabled: e.target.checked })
+                  }
+                  aria-label="Apply custom theme palette colors across app"
+                  className="accent-cyan-500 w-4 h-4"
+                />
+                <span>Active</span>
+              </label>
+            </div>
+
+            {/* Live Miniature Card Contrast Preview */}
+            <div
+              className="rounded-xl p-3 border transition-colors space-y-1.5"
+              style={{
+                backgroundColor: surfaceHex,
+                color: textHex,
+                borderColor: accentHex,
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold" style={{ color: textHex }}>
+                  Live Card Readability Preview
+                </span>
+                <span
+                  className="text-[10px] font-bold px-2 py-0.5 rounded"
+                  style={{
+                    backgroundColor: accentHex,
+                    color: getContrastRatio(accentHex, '#020617') >= 4.5 ? '#020617' : '#ffffff',
+                  }}
+                >
+                  Action Button
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug opacity-95" style={{ color: textHex }}>
+                Clear perceivable contrast ensures every learner can read comfortably.{' '}
+                <span className="underline font-semibold" style={{ color: accentHex }}>
+                  Sample Accent Link
+                </span>
+              </p>
+            </div>
+
+            {/* Live WCAG 2.1 AA / AAA Ratio Badges */}
+            <div className="grid grid-cols-2 gap-2">
+              <div
+                className={`rounded-lg px-2.5 py-2 border text-[11px] ${
+                  textGrade.passesAA
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200'
+                    : 'border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-200'
+                }`}
+              >
+                <div className="flex items-center justify-between font-bold">
+                  <span className="inline-flex items-center gap-1">
+                    {textGrade.passesAA ? (
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                    ) : (
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                    )}
+                    Text: {textRatio}:1
+                  </span>
+                  <span>{textGrade.level}</span>
+                </div>
+                <p className="text-[10px] opacity-85 mt-0.5">{textGrade.label}</p>
+              </div>
+
+              <div
+                className={`rounded-lg px-2.5 py-2 border text-[11px] ${
+                  accentGrade.passesAA
+                    ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-200'
+                    : 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-200'
+                }`}
+              >
+                <div className="flex items-center justify-between font-bold">
+                  <span>Accent: {accentRatio}:1</span>
+                  <span>{accentGrade.level}</span>
+                </div>
+                <p className="text-[10px] opacity-85 mt-0.5">{accentGrade.label}</p>
+              </div>
+            </div>
+
+            {/* Color Pickers */}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center justify-between p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs">
+                <span>Card Surface</span>
+                <input
+                  type="color"
+                  aria-label="Choose custom card surface color"
+                  value={surfaceHex}
+                  onChange={(e) =>
+                    updateThemeConfig({
+                      customPaletteEnabled: true,
+                      surfaceColor: e.target.value,
+                    })
+                  }
+                  className="w-7 h-7 rounded cursor-pointer bg-transparent"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs">
+                <span>Text Color</span>
+                <input
+                  type="color"
+                  aria-label="Choose custom text color"
+                  value={textHex}
+                  onChange={(e) =>
+                    updateThemeConfig({
+                      customPaletteEnabled: true,
+                      textColor: e.target.value,
+                    })
+                  }
+                  className="w-7 h-7 rounded cursor-pointer bg-transparent"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs">
+                <span>Accent &amp; Links</span>
+                <input
+                  type="color"
+                  aria-label="Choose custom accent color"
+                  value={accentHex}
+                  onChange={(e) =>
+                    updateThemeConfig({
+                      customPaletteEnabled: true,
+                      accentColor: e.target.value,
+                      neonPrimary: e.target.value,
+                    })
+                  }
+                  className="w-7 h-7 rounded cursor-pointer bg-transparent"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs">
+                <span>Page Canvas</span>
+                <input
+                  type="color"
+                  aria-label="Choose page background color"
+                  value={themeConfig.solidColor}
+                  onChange={(e) =>
+                    updateThemeConfig({
+                      backgroundMode: 'solid',
+                      solidColor: e.target.value,
+                    })
+                  }
+                  className="w-7 h-7 rounded cursor-pointer bg-transparent"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(themeConfig.enforceWcagContrast)}
+                  onChange={(e) => updateThemeConfig({ enforceWcagContrast: e.target.checked })}
+                  className="accent-emerald-500 w-4 h-4"
+                />
+                <span>Auto-enforce WCAG readability</span>
+              </label>
+
+              {(!textGrade.passesAAA || !accentGrade.passesAA) && (
+                <button
+                  type="button"
+                  onClick={handleAutoFixWcag}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white"
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  Auto-Fix WCAG
+                </button>
+              )}
+            </div>
+
+            {/* Save & Export Custom Theme */}
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customThemeName}
+                  onChange={(e) => setCustomThemeName(e.target.value)}
+                  placeholder="Name your theme (e.g. Midnight Mint)..."
+                  aria-label="Name for your custom saved theme"
+                  className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveCustomTheme}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white whitespace-nowrap shrink-0"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Save
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyThemeJson()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <Copy className="w-3 h-3" />
+                  Export JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowImportBox((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <Download className="w-3 h-3" />
+                  Import Theme
+                </button>
+              </div>
+
+              {showImportBox && (
+                <div className="space-y-1.5">
+                  <textarea
+                    rows={3}
+                    value={importJsonText}
+                    onChange={(e) => setImportJsonText(e.target.value)}
+                    placeholder="Paste exported theme JSON here..."
+                    aria-label="Paste exported theme JSON"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-2 text-[11px] font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = importCustomTheme(importJsonText);
+                      setStudioStatus(res.message);
+                      if (res.ok) setShowImportBox(false);
+                    }}
+                    className="px-3 py-1 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white"
+                  >
+                    Apply Imported Theme
+                  </button>
+                </div>
+              )}
+
+              {studioStatus && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300">{studioStatus}</p>
+              )}
+
+              {savedCustomThemes.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Your Saved Themes
+                  </p>
+                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                    {savedCustomThemes.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => applyCustomTheme(item.id)}
+                          className="flex items-center gap-2 text-left min-w-0 flex-1"
+                        >
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-slate-400/50 shrink-0"
+                            style={{ backgroundColor: item.config.accentColor || item.config.neonPrimary }}
+                          />
+                          <span className="text-xs font-medium truncate">{item.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteCustomTheme(item.id)}
+                          aria-label={`Delete saved theme ${item.name}`}
+                          className="p-1 text-slate-400 hover:text-rose-500"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* 0B. Adjustable Text Size & Reading Comfort */}
+          <section className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <TypeIcon className="w-3.5 h-3.5 text-cyan-500" />
+                Adjustable Text Size ({Math.round(textScale * 100)}%)
+              </h3>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setTextScale(textScale - 0.05)}
+                  aria-label="Decrease text size"
+                  className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  A-
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTextScale(1)}
+                  aria-label="Reset text size to 100 percent"
+                  className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  100%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTextScale(textScale + 0.05)}
+                  aria-label="Increase text size"
+                  className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={85}
+              max={150}
+              step={5}
+              value={Math.round(textScale * 100)}
+              onChange={(e) => setTextScale(Number(e.target.value) / 100)}
+              aria-label="Adjust app text size percentage"
+              className="w-full accent-cyan-500"
+            />
+            <label className="flex items-center justify-between text-xs cursor-pointer pt-0.5">
+              <span className="text-slate-700 dark:text-slate-300">
+                Reduce Motion &amp; Flashing Animations
+              </span>
+              <input
+                type="checkbox"
+                checked={reducedMotion}
+                onChange={(e) => setReducedMotion(e.target.checked)}
+                className="accent-cyan-500 w-4 h-4"
+              />
+            </label>
+          </section>
+
+          {/* 1. Curated Theme Presets + Dark / Light Mode */}
+          <section className="space-y-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Curated Theme Presets
@@ -276,7 +728,7 @@ export function ThemeEditorModal() {
                 <button
                   type="button"
                   onClick={() => setColorMode('dark')}
-                  className={`px-2 py-0.5 text-[11px] font-medium rounded-md ${
+                  className={`px-2.5 py-0.5 text-[11px] font-medium rounded-md ${
                     colorMode === 'dark'
                       ? 'bg-slate-900 dark:bg-cyan-500/25 text-white dark:text-cyan-200'
                       : 'text-slate-600 dark:text-slate-400'
@@ -287,7 +739,7 @@ export function ThemeEditorModal() {
                 <button
                   type="button"
                   onClick={() => setColorMode('light')}
-                  className={`px-2 py-0.5 text-[11px] font-medium rounded-md ${
+                  className={`px-2.5 py-0.5 text-[11px] font-medium rounded-md ${
                     colorMode === 'light'
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 dark:text-slate-400'
@@ -331,11 +783,11 @@ export function ThemeEditorModal() {
             </div>
           </section>
 
-          {/* 2. Page Under-Layer / Canvas Mode */}
+          {/* 2. Page Under-Layer / Wallpaper & Backdrop */}
           <section className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
             <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-cyan-500" />
-              Page Backdrop (Color · Gradient · Image · Video)
+              Wallpaper &amp; Backdrop (Color · Gradient · Image · Video)
             </h3>
 
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
@@ -438,6 +890,7 @@ export function ThemeEditorModal() {
                     type="range"
                     min={0}
                     max={360}
+                    aria-label="Gradient angle"
                     value={themeConfig.gradientAngle}
                     onChange={(e) => updateThemeConfig({ gradientAngle: Number(e.target.value) })}
                     className="w-full accent-cyan-500"
@@ -479,7 +932,7 @@ export function ThemeEditorModal() {
               </div>
             )}
 
-            {/* Background Image Controls */}
+            {/* Wallpaper Image Controls */}
             {themeConfig.backgroundMode === 'image' && (
               <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
                 <div className="flex gap-2">
@@ -487,7 +940,8 @@ export function ThemeEditorModal() {
                     type="url"
                     value={imageUrlDraft}
                     onChange={(e) => setImageUrlDraft(e.target.value)}
-                    placeholder="Paste image URL (https://... or /assets/...)"
+                    placeholder="Paste wallpaper URL (https://... or /assets/...)"
+                    aria-label="Wallpaper image URL"
                     className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
                   />
                   <button
@@ -517,13 +971,13 @@ export function ThemeEditorModal() {
                   className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border border-dashed border-cyan-500/50 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/10"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Upload Background Image from Device
+                  Upload Wallpaper from Device
                 </button>
 
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
                     <ImageIcon className="w-3 h-3" />
-                    Quick Pick Inspiration Backdrops
+                    Quick Pick Wallpapers
                   </p>
                   <div className="grid grid-cols-3 gap-2">
                     {CURATED_WALLPAPERS.map((wp) => {
@@ -572,6 +1026,7 @@ export function ThemeEditorModal() {
                     value={videoUrlDraft}
                     onChange={(e) => setVideoUrlDraft(e.target.value)}
                     placeholder="Paste direct .mp4 or .webm video URL..."
+                    aria-label="Background video URL"
                     className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
                   />
                   <button
@@ -603,12 +1058,6 @@ export function ThemeEditorModal() {
                   <Film className="w-3.5 h-3.5" />
                   Upload Looping Background Video (.mp4 / .webm)
                 </button>
-
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Videos play muted on a smooth loop behind frosted glass cards. Don&apos;t have a
-                  video file handy? Switch to <strong>Live Prism FX</strong> for a built-in animated
-                  holographic canvas.
-                </p>
               </div>
             )}
 
@@ -616,7 +1065,7 @@ export function ThemeEditorModal() {
             {themeConfig.backgroundMode === 'ambient_canvas' && (
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 Real-time animated aurora prism orbs &amp; drifting starfield synced to your primary
-                and secondary neon colors below. Automatically pauses in 2G Lite mode.
+                and secondary colors. Automatically pauses in 2G Lite or Reduced Motion mode.
               </div>
             )}
 
@@ -625,7 +1074,7 @@ export function ThemeEditorModal() {
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 space-y-2">
                 <p className="leading-relaxed">
                   Classic ruled notebook paper with horizontal sky-blue lines, crimson vertical
-                  margin, and left 3-ring binder holes — lightweight &amp; super fast on 2G/offline.
+                  margin, and left 3-ring binder holes — lightweight &amp; super fast offline.
                 </p>
                 {colorMode === 'dark' && (
                   <button
@@ -652,6 +1101,7 @@ export function ThemeEditorModal() {
                   type="range"
                   min={0}
                   max={85}
+                  aria-label="Backdrop readability dim opacity"
                   value={Math.round(themeConfig.backgroundDimOpacity * 100)}
                   onChange={(e) =>
                     updateThemeConfig({ backgroundDimOpacity: Number(e.target.value) / 100 })
@@ -669,6 +1119,7 @@ export function ThemeEditorModal() {
                   type="range"
                   min={0}
                   max={20}
+                  aria-label="Wallpaper blur amount"
                   value={themeConfig.backgroundBlurPx}
                   onChange={(e) => updateThemeConfig({ backgroundBlurPx: Number(e.target.value) })}
                   className="w-full accent-cyan-500"
@@ -677,11 +1128,11 @@ export function ThemeEditorModal() {
             </div>
           </section>
 
-          {/* 3. Surface Architecture: Glassmorphism vs Neomorphism */}
+          {/* 3. Surface Architecture */}
           <section className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
             <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              Glassmorphism, Neomorphism &amp; Neon Accents
+              Esthetics: Glassmorphism, Neomorphism &amp; Neon
             </h3>
 
             <div className="grid grid-cols-3 gap-2">
@@ -717,6 +1168,7 @@ export function ThemeEditorModal() {
                   type="range"
                   min={0}
                   max={28}
+                  aria-label="Card glass blur"
                   value={themeConfig.glassBlurPx}
                   onChange={(e) => updateThemeConfig({ glassBlurPx: Number(e.target.value) })}
                   className="w-full accent-cyan-500"
@@ -733,6 +1185,7 @@ export function ThemeEditorModal() {
                   type="range"
                   min={45}
                   max={96}
+                  aria-label="Card opacity"
                   value={Math.round(themeConfig.glassOpacity * 100)}
                   onChange={(e) =>
                     updateThemeConfig({ glassOpacity: Number(e.target.value) / 100 })
@@ -744,18 +1197,20 @@ export function ThemeEditorModal() {
 
             <div className="grid grid-cols-2 gap-3 pt-1">
               <label className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
-                <span className="text-xs font-medium">Primary Neon</span>
+                <span className="text-xs font-medium">Primary Glow</span>
                 <input
                   type="color"
+                  aria-label="Primary glow color"
                   value={themeConfig.neonPrimary}
                   onChange={(e) => updateThemeConfig({ neonPrimary: e.target.value })}
                   className="w-7 h-7 rounded cursor-pointer bg-transparent"
                 />
               </label>
               <label className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
-                <span className="text-xs font-medium">Secondary Neon</span>
+                <span className="text-xs font-medium">Secondary Glow</span>
                 <input
                   type="color"
+                  aria-label="Secondary glow color"
                   value={themeConfig.neonSecondary}
                   onChange={(e) => updateThemeConfig({ neonSecondary: e.target.value })}
                   className="w-7 h-7 rounded cursor-pointer bg-transparent"
@@ -794,11 +1249,11 @@ export function ThemeEditorModal() {
             </div>
           </section>
 
-          {/* 3B. Typography & Electric Blue Font Selector */}
+          {/* 3B. Typography & Accessible Fonts */}
           <section className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
             <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
               <TypeIcon className="w-3.5 h-3.5 text-cyan-400" />
-              Typography &amp; Electric Blue Font
+              Font Theme (Readable · Dyslexia · Editorial · Sci-Fi)
             </h3>
             <div className="grid grid-cols-2 gap-2">
               {fontOptions.map((opt) => {
@@ -819,22 +1274,26 @@ export function ThemeEditorModal() {
                         : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 bg-slate-50/70 dark:bg-slate-900/60'
                     }`}
                   >
-                    <p
-                      className={`text-xs truncate ${opt.previewStyle}`}
-                      style={
-                        opt.id === 'electric_blue'
-                          ? {
-                              fontFamily: '"Orbitron", sans-serif',
-                              color: '#00e5ff',
-                              textShadow: '0 0 12px rgba(0,229,255,0.6)',
-                            }
-                          : opt.id === 'notebook_hand'
-                            ? { fontFamily: '"Caveat", cursive', fontSize: '15px' }
-                            : undefined
-                      }
-                    >
-                      {opt.sample}
-                    </p>
+                    <div className="flex items-center justify-between gap-1">
+                      <p
+                        className="text-xs font-bold truncate"
+                        style={
+                          opt.id === 'electric_blue'
+                            ? {
+                                fontFamily: opt.fontFamily,
+                                color: '#00e5ff',
+                              }
+                            : { fontFamily: opt.fontFamily }
+                        }
+                      >
+                        {opt.sample}
+                      </p>
+                      {opt.badge && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-semibold shrink-0">
+                          {opt.badge}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                       {opt.label}
                     </p>
@@ -862,7 +1321,6 @@ export function ThemeEditorModal() {
               )}
             </div>
 
-            {/* Global Icon Pack Style */}
             <div className="grid grid-cols-3 gap-1.5">
               {iconPackOptions.map((pack) => {
                 const active = (themeConfig.iconPack || 'lucide_neon') === pack.id;
@@ -888,7 +1346,6 @@ export function ThemeEditorModal() {
               })}
             </div>
 
-            {/* Slot Selector Grid */}
             <div className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
               <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
                 1. Pick any app section icon to customize:
@@ -916,7 +1373,6 @@ export function ThemeEditorModal() {
                 })}
               </div>
 
-              {/* Icon Picker for Selected Slot */}
               <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 pt-1">
                 2. Choose new icon for{' '}
                 <strong className="text-cyan-700 dark:text-cyan-300">
@@ -931,7 +1387,7 @@ export function ThemeEditorModal() {
                     <button
                       key={choice.key}
                       type="button"
-                      title={choice.label}
+                      aria-label={`Set ${selectedIconSlot} icon to ${choice.label}`}
                       onClick={() => setCustomIconForSlot(selectedIconSlot, choice.key)}
                       className={`h-8 rounded-lg border flex items-center justify-center transition-colors ${
                         active
@@ -945,7 +1401,6 @@ export function ThemeEditorModal() {
                 })}
               </div>
 
-              {/* Playful Emoji Strip */}
               <div className="flex flex-wrap gap-1 pt-1">
                 {EMOJI_ICON_CHOICES.map((emoji) => {
                   const active = themeConfig.customIcons?.[selectedIconSlot] === emoji;
@@ -953,6 +1408,7 @@ export function ThemeEditorModal() {
                     <button
                       key={emoji}
                       type="button"
+                      aria-label={`Set ${selectedIconSlot} icon to ${emoji}`}
                       onClick={() => setCustomIconForSlot(selectedIconSlot, emoji)}
                       className={`w-7 h-7 rounded-lg border flex items-center justify-center text-sm transition-transform hover:scale-110 ${
                         active
@@ -966,7 +1422,6 @@ export function ThemeEditorModal() {
                 })}
               </div>
 
-              {/* Custom Emoji / Symbol Input */}
               <div className="flex gap-1.5 pt-1">
                 <input
                   type="text"
@@ -974,6 +1429,7 @@ export function ThemeEditorModal() {
                   value={customSymbolInput}
                   onChange={(e) => setCustomSymbolInput(e.target.value)}
                   placeholder="Or type any emoji / symbol..."
+                  aria-label="Custom emoji or symbol for icon"
                   className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs"
                 />
                 <button
@@ -1036,6 +1492,7 @@ export function ThemeEditorModal() {
                   type="range"
                   min={1}
                   max={10}
+                  aria-label="Cursor particle trail density"
                   value={themeConfig.cursorParticleDensity}
                   onChange={(e) =>
                     updateThemeConfig({ cursorParticleDensity: Number(e.target.value) })

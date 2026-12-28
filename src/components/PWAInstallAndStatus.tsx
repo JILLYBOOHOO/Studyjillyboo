@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  CloudOff,
   Download,
   FileUp,
   History,
+  Loader2,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   SignalLow,
@@ -79,6 +83,7 @@ export function PWAInstallButton() {
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
+                  aria-label="Close iOS install instructions"
                   className="p-1 text-slate-400 hover:text-white"
                 >
                   <X className="w-4 h-4" />
@@ -121,16 +126,25 @@ export function NetworkAndResumeControls({
 }: OfflineAndResumeDrawerProps) {
   const {
     isOnline,
+    serverReachable,
+    effectiveOffline,
+    connectionStatus,
+    checkingConnection,
+    lastCheckedAt,
     effectiveType,
     isSlowConnection,
     lowDataActive,
     manualLowData,
+    offlineReady,
     toggleManualLowData,
+    checkConnectionNow,
   } = useNetworkResilience();
 
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [uploads, setUploads] = useState<PersistedUploadItem[]>([]);
   const [drafts, setDrafts] = useState<PersistedDraftField[]>([]);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const refreshVault = async () => {
     const [u, d] = await Promise.all([listSavedUploads(), Promise.resolve(loadTypedDrafts())]);
@@ -149,6 +163,24 @@ export function NetworkAndResumeControls({
     };
   }, []);
 
+  useEffect(() => {
+    if (!statusPopoverOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setStatusPopoverOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setStatusPopoverOpen(false);
+    };
+    window.addEventListener('mousedown', onClickOutside);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('mousedown', onClickOutside);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [statusPopoverOpen]);
+
   const savedCount = uploads.length + drafts.length;
 
   const handleDownloadSavedUpload = (item: PersistedUploadItem) => {
@@ -162,45 +194,170 @@ export function NetworkAndResumeControls({
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
+  const statusMeta =
+    connectionStatus === 'offline'
+      ? {
+          label: 'Offline',
+          dotClass: 'bg-rose-400 motion-reduce:animate-none',
+          btnClass: 'bg-rose-500/20 text-rose-100 border-rose-400/60 hover:bg-rose-500/30',
+        }
+      : connectionStatus === 'limited'
+        ? {
+            label: 'No Server',
+            dotClass: 'bg-amber-400 motion-reduce:animate-none',
+            btnClass: 'bg-amber-500/20 text-amber-100 border-amber-400/60 hover:bg-amber-500/30',
+          }
+        : connectionStatus === 'slow'
+          ? {
+              label: '2G Lite',
+              dotClass: 'bg-sky-400',
+              btnClass: 'bg-sky-500/20 text-sky-100 border-sky-400/55 hover:bg-sky-500/30',
+            }
+          : {
+              label: 'Online',
+              dotClass: 'bg-emerald-400',
+              btnClass: 'bg-slate-800/90 text-emerald-200 border-emerald-500/35 hover:bg-slate-700',
+            };
+
   return (
     <>
       <div className="flex items-center gap-1.5 shrink-0">
-        {/* Offline / 2G Lite Mode Toggle */}
-        <Tooltip
-          placement="bottom"
-          title={
-            !isOnline
-              ? 'Offline Mode Active'
-              : lowDataActive
-                ? `2G / Low-Data Lite Mode (${effectiveType.toUpperCase()})`
-                : `Online (${effectiveType.toUpperCase()}) — Click for 2G Lite Mode`
-          }
-          content="Toggle 2G/Hotspot Lite Mode to pause background videos & heavy animations while keeping Firestore & drafts cached locally."
-        >
-          <button
-            type="button"
-            onClick={toggleManualLowData}
-            aria-pressed={manualLowData}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium border text-xs transition-colors whitespace-nowrap shrink-0 ${
-              !isOnline
-                ? 'bg-amber-500/25 text-amber-200 border-amber-400/60'
-                : lowDataActive
-                  ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
-                  : 'bg-slate-800/90 text-emerald-300 border-slate-700 hover:bg-slate-700'
-            }`}
+        {/* Live Offline / Online / 2G Status Indicator + Popover */}
+        <div ref={popoverRef} className="relative">
+          <Tooltip
+            placement="bottom"
+            title="Live Offline & Sync Status"
+            content="Click to view offline cache readiness, Firestore local sync status, test connectivity, or toggle 2G Lite Mode."
           >
-            {!isOnline ? (
-              <WifiOff className="w-3.5 h-3.5" />
-            ) : isSlowConnection || manualLowData ? (
-              <SignalLow className="w-3.5 h-3.5" />
-            ) : (
-              <Wifi className="w-3.5 h-3.5" />
-            )}
-            <span className="hidden md:inline">
-              {!isOnline ? 'Offline' : lowDataActive ? '2G Lite' : 'Online'}
-            </span>
-          </button>
-        </Tooltip>
+            <button
+              type="button"
+              onClick={() => {
+                void refreshVault();
+                setStatusPopoverOpen((v) => !v);
+              }}
+              aria-expanded={statusPopoverOpen}
+              aria-label={`Connection status: ${statusMeta.label}. Click for offline diagnostics.`}
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md font-semibold border text-xs transition-colors whitespace-nowrap shrink-0 ${statusMeta.btnClass}`}
+            >
+              <span className={`w-2 h-2 rounded-full shrink-0 ${statusMeta.dotClass}`} />
+              {connectionStatus === 'offline' ? (
+                <WifiOff className="w-3.5 h-3.5" />
+              ) : connectionStatus === 'limited' ? (
+                <CloudOff className="w-3.5 h-3.5" />
+              ) : isSlowConnection || manualLowData ? (
+                <SignalLow className="w-3.5 h-3.5" />
+              ) : (
+                <Wifi className="w-3.5 h-3.5" />
+              )}
+              <span>{statusMeta.label}</span>
+            </button>
+          </Tooltip>
+
+          {statusPopoverOpen && (
+            <div
+              role="dialog"
+              aria-label="Offline and Sync Status Details"
+              className="absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl bg-slate-950/96 border border-cyan-500/40 shadow-2xl p-4 space-y-3 backdrop-blur-xl z-50 text-slate-100"
+            >
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full ${statusMeta.dotClass}`} />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+                    Offline &amp; Sync Status
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStatusPopoverOpen(false)}
+                  aria-label="Close status panel"
+                  className="p-1 text-slate-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between rounded-xl bg-slate-900 border border-slate-800 px-3 py-2">
+                  <span className="text-slate-400">Network</span>
+                  <span className="font-semibold text-white">
+                    {!isOnline
+                      ? 'Offline (No Network)'
+                      : !serverReachable
+                        ? 'Wi-Fi / Hotspot — Server Unreachable'
+                        : `Connected (${effectiveType.toUpperCase()})`}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl bg-slate-900 border border-slate-800 px-3 py-2">
+                  <span className="text-slate-400">Offline App Cache</span>
+                  <span
+                    className={`inline-flex items-center gap-1 font-semibold ${
+                      offlineReady ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {offlineReady ? 'Ready Offline' : 'Caching Assets'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl bg-slate-900 border border-slate-800 px-3 py-2">
+                  <span className="text-slate-400">Firestore Local Sync</span>
+                  <span className="font-semibold text-cyan-300">
+                    {effectiveOffline ? 'Queued Locally' : 'Live Synced'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl bg-slate-900 border border-slate-800 px-3 py-2">
+                  <span className="text-slate-400">Saved Drafts &amp; Uploads</span>
+                  <span className="font-mono text-slate-200 tabular-nums">
+                    {drafts.length} drafts · {uploads.length} files
+                  </span>
+                </div>
+              </div>
+
+              {effectiveOffline && (
+                <p className="text-[11px] leading-relaxed text-amber-200 bg-amber-500/15 border border-amber-400/35 rounded-xl p-2.5">
+                  You can still read cached courses, notes, flashcards, type drafts, and export
+                  Markdown/Anki/ICS files offline. Edits auto-sync once you reconnect.
+                </p>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={checkingConnection}
+                  onClick={() => void checkConnectionNow()}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 disabled:opacity-60"
+                >
+                  {checkingConnection ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  Check Now
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleManualLowData}
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                    manualLowData
+                      ? 'bg-sky-500/25 text-sky-200 border-sky-400/50'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  }`}
+                >
+                  <SignalLow className="w-3.5 h-3.5" />
+                  {manualLowData ? '2G Lite: On' : '2G Lite: Off'}
+                </button>
+              </div>
+
+              {lastCheckedAt && (
+                <p className="text-[10px] text-slate-500 text-center">
+                  Last checked {formatRelativeTime(lastCheckedAt)}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Resume / Saved Drafts & Uploads Vault Button */}
         {(checkpoint || savedCount > 0) && (
@@ -231,14 +388,33 @@ export function NetworkAndResumeControls({
         <PWAInstallButton />
       </div>
 
-      {/* Subtle Floating Offline / 2G Banner when offline */}
-      {!isOnline && (
+      {/* Persistent Offline / Limited Connectivity Banner */}
+      {effectiveOffline && (
         <div
           role="status"
-          className="fixed bottom-20 md:bottom-4 left-3 z-50 flex items-center gap-2 rounded-xl bg-amber-500 text-slate-950 px-3 py-2 text-xs font-semibold shadow-xl border border-amber-300"
+          className="fixed bottom-20 md:bottom-4 left-3 right-3 sm:right-auto z-50 flex items-center justify-between gap-3 rounded-xl bg-amber-500 text-slate-950 px-3.5 py-2 text-xs font-semibold shadow-2xl border border-amber-300 max-w-xl"
         >
-          <WifiOff className="w-4 h-4 shrink-0" />
-          <span>Offline Mode — Cached courses, notes &amp; drafts stay saved locally.</span>
+          <div className="flex items-center gap-2 min-w-0">
+            {!isOnline ? (
+              <WifiOff className="w-4 h-4 shrink-0" />
+            ) : (
+              <CloudOff className="w-4 h-4 shrink-0" />
+            )}
+            <span className="truncate sm:whitespace-normal">
+              {!isOnline
+                ? 'Offline Mode — Cached courses, notes & drafts are safe locally and will auto-sync.'
+                : 'Limited Connection — Server unreachable. Working from local offline cache.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={checkingConnection}
+            onClick={() => void checkConnectionNow()}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 text-amber-300 hover:bg-slate-900 text-[11px] font-bold shrink-0"
+          >
+            <RefreshCw className={`w-3 h-3 ${checkingConnection ? 'animate-spin' : ''}`} />
+            Retry
+          </button>
         </div>
       )}
 
@@ -277,7 +453,6 @@ export function NetworkAndResumeControls({
               </button>
             </div>
 
-            {/* Session Checkpoint Resume */}
             {checkpoint && (
               <div className="rounded-xl bg-cyan-500/10 border border-cyan-400/40 p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -303,7 +478,6 @@ export function NetworkAndResumeControls({
               </div>
             )}
 
-            {/* Preserved File Uploads in IndexedDB */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
@@ -366,7 +540,6 @@ export function NetworkAndResumeControls({
               )}
             </div>
 
-            {/* Auto-Saved Typed Form Drafts */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-200">
@@ -418,11 +591,10 @@ export function NetworkAndResumeControls({
               )}
             </div>
 
-            {/* Network & Security Footer */}
             <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
               <span className="inline-flex items-center gap-1.5 text-emerald-300">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Helmet Security + Firestore Offline Cache Active
+                {lowDataActive ? '2G Lite Mode Active' : 'Offline Cache & Security Active'}
               </span>
               <button
                 type="button"

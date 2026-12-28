@@ -1,53 +1,47 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  ArrowUpRight,
   BellRing,
   BookOpen,
-  Box,
-  Brain,
-  Calendar,
-  CalendarClock,
   CheckCircle2,
-  CheckSquare,
   ChevronDown,
   Clock,
   CloudCheck,
   Code2,
   Compass,
   ExternalLink,
-  FileText,
+  Flame,
   FolderOpen,
-  GraduationCap,
   Layers,
   Loader2,
   Mail,
-  Palette,
-  Pin,
   Plus,
-  Puzzle,
   RefreshCw,
   RotateCcw,
   Search,
-  Sparkles,
-  StickyNote,
+  SignalLow,
   Trash2,
   TrendingUp,
-  Upload,
   Video,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
-import { AppIcon } from '../lib/customIcons';
 import type { SessionCheckpoint } from '../lib/draftPersistence';
+import { useNetworkResilience } from '../lib/usePWAAndNetwork';
 import { useAccessibility } from './AccessibilityContext';
+import { AllFeaturesWidgetHub } from './AllFeaturesWidgetHub';
+import type { EvaluatedBadgeStatus, StudyLevelInfo } from '../lib/gamificationEngine';
+import { GamificationShowcase } from './GamificationShowcase';
 import { InfoHint, Tooltip } from './InfoTooltip';
+import { InteractiveFeatureMap } from './InteractiveFeatureMap';
 import { MiniCodePreviewWidget } from './MiniCodePreviewWidget';
 import { QuickDeadlineReminderModal } from './QuickDeadlineReminderModal';
-import { RadialQuickActionsHub } from './RadialQuickActionsHub';
 import type {
   CatchUpSprint,
   ClassworkItem,
   Course,
+  GamificationEventRecord,
   LectureAnalysis,
   LinkedMaterialRef,
   ModuleGuide,
@@ -68,16 +62,44 @@ export type OverviewTargetSubTab =
   | 'gmail'
   | 'calendar'
   | 'docs'
+  | 'integrations'
+  | 'shorts'
   | 'studysets'
+  | 'audio'
+  | 'roadmap'
   | 'qa'
+  | 'live'
   | 'socratic'
   | 'quiz'
   | 'studio'
+  | 'mistakes'
+  | 'bossrush'
+  | 'duels'
   | 'materials'
+  | 'resources'
   | 'video'
   | 'snip'
   | 'notebook'
   | 'extension';
+
+export interface OverviewGamificationSummary {
+  streakDays: number;
+  longestStreakDays: number;
+  streakFreezes?: number;
+  freezeDates?: string[];
+  atRiskYesterday?: boolean;
+  totalXp: number;
+  level: StudyLevelInfo;
+  badges: EvaluatedBadgeStatus[];
+  unlockedCount: number;
+  tutorEngagementCount: number;
+  libraryEngagementCount: number;
+  meetingsEngagementCount: number;
+  roadmapsCount: number;
+  mistakesCount?: number;
+  activeDates: string[];
+  recentEvents: GamificationEventRecord[];
+}
 
 interface OverviewViewProps {
   studentName: string;
@@ -116,28 +138,25 @@ interface OverviewViewProps {
   onQuickStartCoach: (courseCode: string, topicFocus: string) => void;
   onQuickStartQuiz: (courseCode: string, topicFocus: string) => void;
   onClearAll: () => Promise<void>;
+  gamification: OverviewGamificationSummary;
+  onBuyStreakFreeze?: () => Promise<void>;
+  onApplyYesterdayFreeze?: () => Promise<void>;
 }
 
-type FeatureCategory = 'all' | 'pinned' | 'classes' | 'google' | 'notes' | 'study';
-
-interface FeatureTile {
+interface SearchableFeatureItem {
   id: string;
   title: string;
   subtitle: string;
-  category: Exclude<FeatureCategory, 'all' | 'pinned'>;
-  accentClass: string;
-  meta?: string;
-  icon: ReactNode;
   onClick: () => void;
 }
 
 const PINNED_STORAGE_KEY = 'studytrack_pinned_features_v1';
 const DEFAULT_PINNED_IDS = [
+  'mastery-roadmap',
   'meeting-bot',
   'deadline-reminder',
   'notes-any-format',
   'mini-code',
-  'study-sets',
   'theme-studio',
 ];
 
@@ -168,19 +187,22 @@ export function OverviewView({
   onOpenAddModal,
   onAddTask,
   onSaveSmartNote,
+  gamification,
   onConnectGoogle,
   onResetStarter,
   onSyncAmberCurriculum,
   onQuickStartCoach,
   onQuickStartQuiz,
   onClearAll,
+  onBuyStreakFreeze,
+  onApplyYesterdayFreeze,
 }: OverviewViewProps) {
-  const { setThemeEditorOpen } = useAccessibility();
+  const { setThemeEditorOpen, voiceNavEnabled, setVoiceNavEnabled, textScale } = useAccessibility();
+  const network = useNetworkResilience();
   const workbenchRef = useRef<HTMLDivElement | null>(null);
 
   const [quickQuery, setQuickQuery] = useState('');
   const [selectedCourseCode, setSelectedCourseCode] = useState<string>('ALL');
-  const [featureCategory, setFeatureCategory] = useState<FeatureCategory>('all');
   const [workbenchTab, setWorkbenchTab] = useState<'sprint' | 'code'>('sprint');
   const [deadlineModalOpen, setDeadlineModalOpen] = useState(false);
 
@@ -263,178 +285,144 @@ export function OverviewView({
   const completionPct =
     scopedTasks.length > 0 ? Math.round((completedCount / scopedTasks.length) * 100) : 0;
 
-  // Complete Compact Feature Directory — every single capability as a clickable button routing straight to its view
-  const featureTiles: FeatureTile[] = useMemo(
+  // Instant-jump directory for the top search box across every app feature
+  const searchableFeatures: SearchableFeatureItem[] = useMemo(
     () => [
       {
         id: 'meeting-bot',
         title: 'Live Class Bot & Chat Monitor',
-        subtitle: 'Join Zoom, Webex, Google Meet & Teams · live captions, slides & teacher chat',
-        category: 'classes',
-        accentClass: 'text-rose-600 dark:text-rose-300 bg-rose-500/15 border-rose-400/40',
-        meta: `${meetingsCount} saved`,
-        icon: <AppIcon slot="meetings" className="w-4 h-4" />,
+        subtitle: 'Zoom, Webex, Google Meet & Teams captions & notes',
         onClick: () => onNavigate('meetings'),
       },
       {
+        id: 'ai-integrations',
+        title: 'Connect AI & Study Apps',
+        subtitle: 'ChatGPT, Claude, Notion, Quizlet, Grammarly & Workspace',
+        onClick: () => onNavigate('workspace', 'integrations'),
+      },
+      {
         id: 'deadline-reminder',
-        title: 'Deadline + Day-Before Reminder',
-        subtitle: 'Add upcoming due dates to Google Calendar with 24h before-due alerts',
-        category: 'google',
-        accentClass: 'text-cyan-700 dark:text-cyan-300 bg-cyan-500/15 border-cyan-400/40',
-        meta: '24h alert',
-        icon: <BellRing className="w-4 h-4" />,
+        title: 'Deadline + 24h Reminder',
+        subtitle: 'Due dates synced to Google Calendar',
         onClick: () => setDeadlineModalOpen(true),
       },
       {
         id: 'weekly-schedule',
-        title: 'Weekly Drag & Drop Schedule',
-        subtitle: 'Drag Firestore class deadlines directly onto Google Calendar time slots',
-        category: 'google',
-        accentClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/15 border-sky-400/40',
-        meta: `${openTasks.length} open`,
-        icon: <AppIcon slot="workspace" className="w-4 h-4" />,
+        title: 'Weekly Drag Schedule',
+        subtitle: 'Calendar blocks and time slots',
         onClick: () => onNavigate('workspace', 'schedule'),
       },
       {
         id: 'gmail-sync',
         title: 'Gmail Sync & Inbox Scanner',
-        subtitle: 'Sync your Gmail to detect class updates, lecturer emails & deadlines',
-        category: 'google',
-        accentClass: 'text-blue-700 dark:text-blue-300 bg-blue-500/15 border-blue-400/40',
-        meta: hasGmailToken ? `${syncedEmailCount} synced` : 'Connect',
-        icon: <Mail className="w-4 h-4" />,
+        subtitle: 'Detect lecturer emails and deadlines',
         onClick: () => onNavigate('workspace', 'gmail'),
       },
       {
         id: 'notes-any-format',
         title: 'Notes in Any Format',
-        subtitle: 'Capture text, voice memos, images, PDFs & files · auto-backed up',
-        category: 'notes',
-        accentClass: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border-emerald-400/40',
-        meta: `${notesCount} notes`,
-        icon: <AppIcon slot="library" className="w-4 h-4" />,
+        subtitle: 'Text, voice memos, images, PDFs & audio',
         onClick: () => onNavigate('library', 'notebook'),
       },
       {
         id: 'mini-code',
         title: 'Mini Code Editor & Preview',
-        subtitle: 'Live HTML/CSS/JS sandbox, JS runner & Python snippets saved to notes',
-        category: 'notes',
-        accentClass: 'text-amber-700 dark:text-amber-300 bg-amber-500/15 border-amber-400/40',
-        meta: 'Live sandbox',
-        icon: <Code2 className="w-4 h-4" />,
+        subtitle: 'Live HTML/CSS/JS/Python sandbox',
         onClick: openMiniCodePanel,
       },
       {
         id: 'study-sets',
-        title: 'Study Sets & Live Voice Typing',
-        subtitle: 'Turn notes or spoken lectures into flashcards, spaced repetition & drills',
-        category: 'study',
-        accentClass: 'text-purple-700 dark:text-purple-300 bg-purple-500/15 border-purple-400/40',
-        meta: `${studySetsCount} sets`,
-        icon: <AppIcon slot="tutor" className="w-4 h-4" />,
+        title: 'Study Sets & Voice Typing',
+        subtitle: 'Flashcards, spaced repetition & voice dictation',
         onClick: () => onNavigate('tutor', 'studysets'),
       },
       {
         id: 'smart-quiz',
-        title: 'Smart Quiz & Mastery Coach',
-        subtitle: 'Visual explanations + quiz loop until you fully understand every topic',
-        category: 'study',
-        accentClass: 'text-indigo-700 dark:text-indigo-300 bg-indigo-500/15 border-indigo-400/40',
-        meta: 'Mastery loop',
-        icon: <GraduationCap className="w-4 h-4" />,
+        title: 'Smart Quiz & Coach',
+        subtitle: 'Visual step-by-step quiz mastery loop',
         onClick: () => onNavigate('tutor', 'quiz'),
       },
       {
         id: 'visual-3d',
-        title: '3D Visual Lab & Mind Maps',
-        subtitle: 'Explodable 3D Digital Twin models, auto mind maps & study posters',
-        category: 'study',
-        accentClass: 'text-lime-700 dark:text-lime-300 bg-lime-500/15 border-lime-400/40',
-        meta: 'Interactive 3D',
-        icon: <AppIcon slot="studio" className="w-4 h-4" />,
+        title: '3D Visual Lab, Holograms & Anatomy',
+        subtitle: 'Explodable 3D Digital Twin models & CodePen line-by-line',
         onClick: () => onNavigate('studio'),
       },
       {
+        id: 'study-shorts-feed',
+        title: 'Study Shorts & Bug Fix',
+        subtitle: 'Swipe micro-lessons, code debugging & quick quiz',
+        onClick: () => onNavigate('tutor', 'shorts'),
+      },
+      {
+        id: 'mistake-skill-tree',
+        title: 'Skill Tree & Mistake Vault',
+        subtitle: 'Visual mastery constellation & error review log',
+        onClick: () => onNavigate('tutor', 'mistakes'),
+      },
+      {
+        id: 'boss-rush-gauntlet',
+        title: '60s Boss Rush Gauntlet',
+        subtitle: 'Timed 60-second sprint with combo XP',
+        onClick: () => onNavigate('tutor', 'bossrush'),
+      },
+      {
+        id: 'live-classmate-duels',
+        title: 'Live Classmate Duels & Decks',
+        subtitle: 'Multiplayer sprint races & shared flashcard decks',
+        onClick: () => onNavigate('tutor', 'duels'),
+      },
+      {
+        id: 'audio-story-coach',
+        title: 'Audio Story Coach & Replay',
+        subtitle: 'Event MC, World Cup & gossip audio explanations',
+        onClick: () => onNavigate('tutor', 'audio'),
+      },
+      {
+        id: 'dev-ai-resources',
+        title: 'Dev & AI Link Library',
+        subtitle: 'W3Schools, React, Vite, Angular, Node, SQL, CodePen & UI',
+        onClick: () => onNavigate('library', 'resources'),
+      },
+      {
+        id: 'mastery-roadmap',
+        title: 'Syllabus & Topic Map',
+        subtitle: 'Upload any syllabus -> interactive learning map & playlists',
+        onClick: () => onNavigate('tutor', 'roadmap'),
+      },
+      {
         id: 'upload-library',
-        title: 'Upload Zoom, PDFs & Snips',
-        subtitle: 'Analyze lecture videos, PDF guides & screenshots organized by course',
-        category: 'notes',
-        accentClass: 'text-teal-700 dark:text-teal-300 bg-teal-500/15 border-teal-400/40',
-        meta: `${lectures.length + modules.length} files`,
-        icon: <Upload className="w-4 h-4" />,
+        title: 'Upload Zoom, PDFs & Annotations',
+        subtitle: 'Analyze PDFs, lectures & highlights',
         onClick: () => onNavigate('library', 'materials'),
       },
       {
         id: 'classwork-tracker',
         title: 'Classwork & Backlog Board',
-        subtitle: 'Track every assignment, lab, priority & due date across all courses',
-        category: 'classes',
-        accentClass: 'text-orange-700 dark:text-orange-300 bg-orange-500/15 border-orange-400/40',
-        meta: `${tasks.length} tasks`,
-        icon: <AppIcon slot="classwork" className="w-4 h-4" />,
+        subtitle: 'All assignments, labs & due dates',
         onClick: () => onNavigate('classwork'),
       },
       {
         id: 'theme-studio',
-        title: 'Customize Theme, Fonts & Icons',
-        subtitle: 'Electric blue font, lined notebook paper, editable icons, gradients & video BG',
-        category: 'classes',
-        accentClass: 'text-fuchsia-700 dark:text-fuchsia-300 bg-fuchsia-500/15 border-fuchsia-400/40',
-        meta: 'Personalize',
-        icon: <AppIcon slot="theme" className="w-4 h-4" />,
+        title: 'WCAG Theme, Wallpaper & Fonts',
+        subtitle: 'Dark/light, custom themes, text size & contrast checker',
         onClick: () => setThemeEditorOpen(true),
       },
       {
         id: 'google-docs',
         title: 'Google Docs Sync & Export',
-        subtitle: 'Import class notes from Google Docs or export study guides in 1 click',
-        category: 'google',
-        accentClass: 'text-blue-700 dark:text-cyan-300 bg-blue-500/15 border-blue-400/40',
-        meta: 'Docs',
-        icon: <FileText className="w-4 h-4" />,
+        subtitle: 'Import notes and export guides',
         onClick: () => onNavigate('workspace', 'docs'),
       },
       {
         id: 'chrome-clipper',
         title: 'Chrome Smart Clipper',
-        subtitle: 'Clip web pages, code & portals straight into your backed-up library',
-        category: 'notes',
-        accentClass: 'text-cyan-700 dark:text-cyan-300 bg-cyan-500/15 border-cyan-400/40',
-        meta: 'Extension',
-        icon: <Puzzle className="w-4 h-4" />,
+        subtitle: 'Save web snippets straight into Study Vault',
         onClick: () => onNavigate('library', 'extension'),
       },
     ],
-    [
-      meetingsCount,
-      openTasks.length,
-      hasGmailToken,
-      syncedEmailCount,
-      notesCount,
-      studySetsCount,
-      lectures.length,
-      modules.length,
-      tasks.length,
-      onNavigate,
-      setThemeEditorOpen,
-    ],
+    [onNavigate, setThemeEditorOpen],
   );
-
-  const visibleFeatures = useMemo(() => {
-    const filtered = featureTiles.filter((f) => {
-      if (featureCategory === 'pinned') return pinnedIds.includes(f.id);
-      if (featureCategory === 'all') return true;
-      return f.category === featureCategory;
-    });
-    // Sort pinned items first when viewing 'all' so user's preferred features rise to the top
-    return [...filtered].sort((a, b) => {
-      const aPin = pinnedIds.includes(a.id) ? 0 : 1;
-      const bPin = pinnedIds.includes(b.id) ? 0 : 1;
-      return aPin - bPin;
-    });
-  }, [featureTiles, featureCategory, pinnedIds]);
 
   // Instant search across features, tasks, courses, lectures, modules
   const quickResults = useMemo(() => {
@@ -448,7 +436,7 @@ export function OverviewView({
       action: () => void;
     }> = [];
 
-    for (const f of featureTiles) {
+    for (const f of searchableFeatures) {
       if (f.title.toLowerCase().includes(q) || f.subtitle.toLowerCase().includes(q)) {
         items.push({
           id: `f-${f.id}`,
@@ -511,7 +499,7 @@ export function OverviewView({
       }
     }
     return items.slice(0, 7);
-  }, [quickQuery, featureTiles, tasks, lectures, modules, courses, onNavigate, onOpenLinkedMaterial]);
+  }, [quickQuery, searchableFeatures, tasks, lectures, modules, courses, onNavigate, onOpenLinkedMaterial]);
 
   const handleAnalyzeProgress = async () => {
     setProgressError(null);
@@ -644,32 +632,47 @@ export function OverviewView({
         )}
       </section>
 
-      {/* Row 2: Crystal-Clear Hero Banner ("What StudyTrack AI Does" + Account Backup + Core Actions) */}
-      <section className="rounded-2xl border border-slate-200 dark:border-cyan-500/25 bg-white dark:bg-slate-950/80 px-4 py-3.5 sm:px-5 sm:py-4 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="space-y-1">
+      {/* Row 2: Compact Control Bar (No long prose — quick status + primary shortcuts) */}
+      <section className="rounded-2xl border border-slate-200 dark:border-cyan-500/25 bg-white dark:bg-slate-950/80 px-4 py-3 sm:px-5 sm:py-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-cyan-300/85">
-              <span>Welcome back, {firstName}</span>
+              <span>Hi, {firstName}</span>
+              <span aria-hidden="true">·</span>
+              {network.connectionStatus === 'offline' || network.connectionStatus === 'limited' ? (
+                <button
+                  type="button"
+                  onClick={() => void network.checkConnectionNow()}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-500/20 border border-rose-300 dark:border-rose-400/40 text-rose-800 dark:text-rose-200 font-semibold"
+                >
+                  <WifiOff className="w-3 h-3" />
+                  {network.connectionStatus === 'offline'
+                    ? 'Offline Cache'
+                    : 'Local Save'}
+                </button>
+              ) : network.connectionStatus === 'slow' ? (
+                <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold">
+                  <SignalLow className="w-3 h-3" />
+                  Lite Mode
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-semibold">
+                  <Wifi className="w-3 h-3" />
+                  Online{network.offlineReady ? ' · Offline Ready' : ''}
+                </span>
+              )}
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-semibold">
                 <CloudCheck className="w-3.5 h-3.5" />
-                Cloud-backed up to your account
+                Cloud Sync
               </span>
               <span aria-hidden="true">·</span>
-              <span>{hasGmailToken ? `Gmail & Calendar synced` : 'Gmail & Calendar ready'}</span>
+              <span>{hasGmailToken ? 'Calendar & Gmail Connected' : 'Calendar Ready'}</span>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Your customizable AI study workspace.{' '}
-              <span className="neon-gradient-text">All in one hub.</span>
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Study Command Center <span className="neon-gradient-text">— Tap Any Widget or Map Node</span>
             </h1>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed">
-              Join Zoom, Webex &amp; Google Meet with live class &amp; chat monitoring · sync Gmail
-              &amp; Google Calendar with day-before due-date reminders · capture notes in any format
-              (text, voice, images, PDFs) · preview live code · turn lessons into flashcards &amp; 3D
-              models.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -681,7 +684,7 @@ export function OverviewView({
                   className="font-semibold text-emerald-800 dark:text-emerald-200 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   <Compass className="w-3.5 h-3.5" />
-                  New? 60s Tour
+                  60s Tour
                 </button>
                 <button
                   type="button"
@@ -698,7 +701,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={() => onResumeCheckpoint(checkpoint)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-indigo-950 dark:text-indigo-100 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 rounded-xl transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-950 dark:text-indigo-100 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 rounded-xl transition-colors whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-300" />
                 Resume: {checkpoint.label}
@@ -707,20 +710,38 @@ export function OverviewView({
 
             <button
               type="button"
+              onClick={() => onNavigate('tutor', 'roadmap')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-950 dark:text-cyan-100 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <Compass className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-300" />
+              Syllabus Map
+            </button>
+
+            <button
+              type="button"
               onClick={() => setDeadlineModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-cyan-100 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 rounded-xl transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-cyan-100 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 rounded-xl transition-colors whitespace-nowrap"
             >
               <BellRing className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-300" />
-              + Deadline Reminder
+              + 24h Alert
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('tutor', 'shorts')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-950 dark:text-amber-100 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <Flame className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" />
+              Shorts
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('meetings')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors whitespace-nowrap"
             >
               <Video className="w-3.5 h-3.5" />
-              Join Live Class
+              Live Class
             </button>
           </div>
         </div>
@@ -881,143 +902,59 @@ export function OverviewView({
         </div>
       </section>
 
-      {/* Row 4: Compact All-Features Launcher Dashboard (Every Tool = 1 Click Button + Pin to Customize) */}
-      <section
-        data-tour="feature-hub"
-        aria-label="All Features Launcher Hub"
-        className="rounded-2xl border border-slate-200 dark:border-cyan-500/25 bg-white dark:bg-slate-950/80 p-4 sm:p-5 space-y-3.5"
-      >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-cyan-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                  Choose What You Need — All Features
-                </h2>
-                <InfoHint
-                  title="Customizable Feature Launcher"
-                  content="Every tool in StudyTrack AI is listed here as a single-click button. Click any card to jump directly to that feature, or tap the pin icon to keep your favorites at the top."
-                />
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Click any tile to launch that section directly · tap the pin icon to customize your
-                favorites
-              </p>
-            </div>
-          </div>
+      {/* Row 4 (Emphasized Feature): Interactive Constellation Feature Map */}
+      <InteractiveFeatureMap
+        counts={{
+          urgent: urgentCount,
+          openTasks: openTasks.length,
+          notes: notesCount,
+          files: scopedLectures.length + scopedModules.length,
+          meetings: meetingsCount,
+          studySets: studySetsCount,
+          roadmaps: gamification.roadmapsCount,
+          mistakes: gamification.mistakesCount ?? 0,
+          emails: syncedEmailCount,
+        }}
+        onAddCatchUp={onOpenAddModal}
+        onNavigate={onNavigate}
+        onOpenThemeStudio={() => setThemeEditorOpen(true)}
+        onOpenDeadlineModal={() => setDeadlineModalOpen(true)}
+        onOpenMiniCode={openMiniCodePanel}
+        onToggleVoiceNav={() => setVoiceNavEnabled(!voiceNavEnabled)}
+        voiceNavEnabled={voiceNavEnabled}
+      />
 
-          {/* Compact Category Filter Strip */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'all', label: `All (${featureTiles.length})` },
-                { id: 'pinned', label: `Pinned (${pinnedIds.length})` },
-                { id: 'classes', label: 'Classes & Bot' },
-                { id: 'google', label: 'Gmail & Cal' },
-                { id: 'notes', label: 'Notes & Code' },
-                { id: 'study', label: 'Study & 3D' },
-              ] as Array<{ id: FeatureCategory; label: string }>
-            ).map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setFeatureCategory(cat.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
-                  featureCategory === cat.id
-                    ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-200 border-cyan-400/60'
-                    : 'bg-slate-50 dark:bg-slate-900/70 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      {/* Row 5: All-Features Compact Glanceable Widget Hub (Zero Paragraphs) */}
+      <AllFeaturesWidgetHub
+        counts={{
+          urgent: urgentCount,
+          openTasks: openTasks.length,
+          totalTasks: scopedTasks.length,
+          notes: notesCount,
+          files: scopedLectures.length + scopedModules.length,
+          meetings: meetingsCount,
+          studySets: studySetsCount,
+          roadmaps: gamification.roadmapsCount,
+          mistakes: gamification.mistakesCount ?? 0,
+          emails: syncedEmailCount,
+          hasGmailToken,
+        }}
+        pinnedIds={pinnedIds}
+        onTogglePin={togglePin}
+        onNavigate={onNavigate}
+        onOpenThemeStudio={() => setThemeEditorOpen(true)}
+        onOpenDeadlineModal={() => setDeadlineModalOpen(true)}
+        onOpenMiniCode={openMiniCodePanel}
+        onToggleVoiceNav={() => setVoiceNavEnabled(!voiceNavEnabled)}
+        voiceNavEnabled={voiceNavEnabled}
+        textScalePct={Math.round(textScale * 100)}
+      />
 
-        {/* Compact Feature Button Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-          {visibleFeatures.map((feat) => {
-            const isPinned = pinnedIds.includes(feat.id);
-            return (
-              <div
-                key={feat.id}
-                className="group relative rounded-xl border border-slate-200 dark:border-slate-800 hover:border-cyan-400/60 bg-slate-50/75 dark:bg-slate-900/75 hover:bg-white dark:hover:bg-slate-900 transition-all p-3 flex flex-col justify-between gap-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={feat.onClick}
-                    className="flex items-start gap-2.5 text-left min-w-0 flex-1 focus:outline-none"
-                  >
-                    <span
-                      className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${feat.accentClass}`}
-                    >
-                      {feat.icon}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-cyan-700 dark:group-hover:text-cyan-300 transition-colors leading-snug">
-                        {feat.title}
-                      </p>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug mt-0.5 line-clamp-2">
-                        {feat.subtitle}
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => togglePin(feat.id)}
-                    aria-label={isPinned ? `Unpin ${feat.title}` : `Pin ${feat.title} to top`}
-                    aria-pressed={isPinned}
-                    className={`p-1 rounded-md transition-colors shrink-0 ${
-                      isPinned
-                        ? 'text-amber-500 dark:text-amber-400'
-                        : 'text-slate-400 opacity-55 hover:opacity-100 hover:text-slate-700 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-current' : ''}`} />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={feat.onClick}
-                  className="pt-1.5 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-300 group-hover:text-cyan-700 dark:group-hover:text-cyan-300 transition-colors"
-                >
-                  <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
-                    {feat.meta}
-                  </span>
-                  <span className="inline-flex items-center gap-0.5">
-                    Open
-                    <ArrowUpRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                  </span>
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Row 5: Radial Quick Actions Hub + Switchable Workbench (Catch-Up Sprint / Mini Code Preview) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Left: Interactive Radial Quick Actions Wheel */}
-        <div className="lg:col-span-5 flex flex-col">
-          <RadialQuickActionsHub
-            onAddCatchUp={onOpenAddModal}
-            onOpenSchedule={() => onNavigate('workspace', 'schedule')}
-            onOpenMeetings={() => onNavigate('meetings')}
-            onOpenLibrary={() => onNavigate('library', 'notebook')}
-            onOpenVisualLab={() => onNavigate('studio')}
-            onOpenThemeStudio={() => setThemeEditorOpen(true)}
-            onOpenTutorSets={() => onNavigate('tutor', 'studysets')}
-          />
-        </div>
-
-        {/* Right: Dual-Mode Compact Workbench (Catch-Up Sprint <-> Mini Code Preview & Editor) */}
+      {/* Row 6: Compact Gamification Streaks + Switchable Workbench (Catch-Up Sprint / Mini Code Preview) */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div
           ref={workbenchRef}
-          className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-cyan-500/25 bg-white dark:bg-slate-950/80 p-4 sm:p-5 flex flex-col justify-between gap-4"
+          className="xl:col-span-5 rounded-2xl border border-slate-200 dark:border-cyan-500/25 bg-white dark:bg-slate-950/80 p-4 sm:p-5 flex flex-col justify-between gap-4"
         >
           {/* Workbench Mode Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
@@ -1224,6 +1161,29 @@ export function OverviewView({
               </div>
             </div>
           )}
+        </div>
+
+        <div className="xl:col-span-7">
+          <GamificationShowcase
+            streakDays={gamification.streakDays}
+            longestStreakDays={gamification.longestStreakDays}
+            streakFreezes={gamification.streakFreezes}
+            freezeDates={gamification.freezeDates}
+            atRiskYesterday={gamification.atRiskYesterday}
+            totalXp={gamification.totalXp}
+            level={gamification.level}
+            badges={gamification.badges}
+            unlockedCount={gamification.unlockedCount}
+            tutorEngagementCount={gamification.tutorEngagementCount}
+            libraryEngagementCount={gamification.libraryEngagementCount}
+            meetingsEngagementCount={gamification.meetingsEngagementCount}
+            roadmapsCount={gamification.roadmapsCount}
+            activeDates={gamification.activeDates}
+            recentEvents={gamification.recentEvents}
+            onBuyStreakFreeze={onBuyStreakFreeze}
+            onApplyYesterdayFreeze={onApplyYesterdayFreeze}
+            onNavigateTool={(tab, subTab) => onNavigate(tab, subTab)}
+          />
         </div>
       </section>
 

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Compass,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useAccessibility } from './AccessibilityContext';
@@ -35,7 +36,7 @@ const TOUR_STEPS: TourStep[] = [
     id: 'welcome-command',
     title: '1. Quick Search & Instant Jump',
     description:
-      'Type any course code, assignment, or lecture right here to jump straight to it without hunting through menus.',
+      'Type any course code, assignment, or lecture here to jump straight to it without hunting through menus.',
     tip: 'Use the course selector beside the search box to filter your Overview by a single class.',
     tab: 'overview',
     selector: '[data-tour="overview-command"]',
@@ -51,68 +52,76 @@ const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'quick-actions',
-    title: '3. Radial Quick Actions Wheel',
+    title: '3. Interactive Study Map & Widget Stations',
     description:
-      'Your visual map of StudyTrack AI. Every major workspace tool orbits the glowing center "+ Add Task" button.',
-    tip: 'Hover or tap any neon dial to jump straight to Schedule, Live Meetings, Study Sets, 3D Visual Lab, or Theme Studio.',
+      'Your visual map of StudyTrack AI. Explore 6 connected study stations orbiting the center "+ Add Task" node, or click Syllabus Map, Skill Tree, and 3D Lab right at the top.',
+    tip: 'Click any station node on the map to inspect its tools, or double-click a node to launch its workspace immediately.',
     tab: 'overview',
     selector: '[data-tour="quick-actions-hub"]',
   },
   {
     id: 'navigation',
-    title: '4. Precision Navigation & Tooltips',
+    title: '4. Keyboard, Mobile & Tooltip Navigation',
     description:
-      'Desktop users have a clean top navigation bar with tooltips; mobile users get a thumb-friendly floating bottom dock.',
-    tip: 'Look for small "?" icons next to headings anytime you want a plain-English reminder of what a panel does.',
+      'Use top links on desktop, the bottom dock on phones, or press Alt+1 through Alt+7 with your keyboard.',
+    tip: 'Look for small "?" icons next to headings anytime you want a plain-English explanation.',
     tab: 'overview',
     selector: '[data-tour="primary-nav"]',
   },
   {
-    id: 'weekly-schedule',
-    title: '5. Weekly Drag-and-Drop Schedule',
+    id: 'voice-nav',
+    title: '5. Hands-Free Voice Navigation & Voice Input',
     description:
-      'In Workspace → Schedule, drag your Firestore class deadlines directly onto hourly time slots and sync them with Google Calendar.',
-    tip: 'You can also switch to Gmail, Calendar, or Google Docs right from the sub-tabs at the top.',
-    tab: 'workspace',
-    subTab: 'schedule',
-    selector: '[data-tour="main-workspace"]',
+      'Turn on Voice Nav (Alt+N) to move between pages, toggle dark/light mode, resize text, or say "Dictate ..." to type with your voice.',
+    tip: 'You can also press Alt+M anytime a text box is selected to speak your answer instead of typing.',
+    tab: 'overview',
+    selector: '[data-tour="voice-nav-btn"]',
+  },
+  {
+    id: 'a11y-tools',
+    title: '6. Adjustable Text Size, TalkBack & Easy-Read',
+    description:
+      'Open Tools to scale text from 85% to 150%, switch on TalkBack focus narration, Read Page aloud, High Contrast, Easy-Read spacing, or Simple Big UI.',
+    tip: 'Press Shift + ? anytime to view all keyboard shortcuts, or Alt+T to toggle TalkBack.',
+    tab: 'overview',
+    selector: '[data-tour="a11y-tools-btn"]',
+  },
+  {
+    id: 'theme-tools',
+    title: '7. Firefox Color-Style Theme & Wallpaper Studio',
+    description:
+      'Pick Dark or Light mode, upload custom wallpapers, choose Atkinson Easy-Read or Orbitron fonts, and customize colors with a live WCAG AA/AAA contrast checker.',
+    tip: 'Save and export your custom themes so your setup stays perceivable and uniquely yours.',
+    tab: 'overview',
+    selector: '[data-tour="theme-studio-btn"]',
   },
   {
     id: 'tutor-studysets',
-    title: '6. Study Sets, Voice Typing & Smart Quiz',
+    title: '8. Tutor, Audio Stories & Study Roadmaps',
     description:
-      'Turn any typed, uploaded, or voice-dictated class notes into instant flashcards, spaced repetition drills, and mastery quizzes.',
-    tip: 'Try "Live Voice Typing" during lectures to turn spoken explanations into structured study notes.',
+      'Learn your way: listen to conversational audio lessons, swipe bite-sized study cards, practice flashcards, or upload any syllabus for a step-by-step plan.',
+    tip: 'Everything caches locally so you can keep reviewing notes and flashcards even offline.',
     tab: 'tutor',
     subTab: 'studysets',
     selector: '[data-tour="main-workspace"]',
   },
   {
-    id: 'live-meetings',
-    title: '7. Live Meeting Assistant & Slide Carousel',
-    description:
-      'Join Google Meet, Zoom, Teams, or Webex sessions to capture live transcripts, teacher chat code, and a slide screenshot carousel.',
-    tip: 'Ask "What did they just say?" during class to get instant visual explanations.',
-    tab: 'meetings',
-    selector: '[data-tour="main-workspace"]',
-  },
-  {
     id: 'visual-lab',
-    title: '8. Visual Lab & Explodable 3D Twin',
+    title: '9. Visual Lab: 3D Holograms & Line-by-Line Code',
     description:
-      'Built for visual learners: upload any PDF or note to generate interactive 3D models you can explode apart, mind maps, and study posters.',
-    tip: 'Click any 3D component inside the model to hear or read how it works.',
+      'Upload any document, anatomy diagram, or code snippet to explore an interactive 3D exploded model or live CodePen-style preview with line-by-line comments.',
+    tip: 'Click any 3D organ, muscle, or module piece to read or hear how it works.',
     tab: 'studio',
     selector: '[data-tour="main-workspace"]',
   },
   {
-    id: 'theme-tools',
-    title: '9. Theme Studio & Accessibility Tools',
+    id: 'live-meetings',
+    title: '10. Live Meetings & Weekly Schedule',
     description:
-      'Customize neon accents, gradients, glassmorphism, custom image or video backdrops, TalkBack voice reader, and keyboard shortcuts here.',
-    tip: 'Click "Tour" in this top bar anytime you want to replay this walkthrough.',
-    tab: 'overview',
-    selector: '[data-tour="theme-studio-btn"]',
+      'Capture live transcripts and slide carousels during Zoom, Meet, or Teams lectures, and drag tasks onto your weekly Calendar.',
+    tip: 'Click "Tour" in the top bar anytime to replay this guide.',
+    tab: 'meetings',
+    selector: '[data-tour="main-workspace"]',
   },
 ];
 
@@ -134,9 +143,11 @@ export function GuidedTourOverlay({
   onClose,
   onNavigateForTour,
 }: GuidedTourOverlayProps) {
-  const { speak, stopSpeaking } = useAccessibility();
+  const { speak, stopSpeaking, talkBackEnabled } = useAccessibility();
   const [stepIndex, setStepIndex] = useState(0);
+  const [autoSpeak, setAutoSpeak] = useState(false);
   const [targetRect, setTargetRect] = useState<SpotlightRect | null>(null);
+  const dialogCardRef = useRef<HTMLDivElement | null>(null);
 
   const step = TOUR_STEPS[stepIndex] || TOUR_STEPS[0];
 
@@ -148,7 +159,6 @@ export function GuidedTourOverlay({
       return;
     }
     const rect = el.getBoundingClientRect();
-    // Ignore hidden elements (e.g. desktop nav hidden on mobile)
     if (rect.width === 0 || rect.height === 0) {
       setTargetRect(null);
       return;
@@ -163,17 +173,21 @@ export function GuidedTourOverlay({
     });
   }, [isOpen, step.selector]);
 
-  // Reset to step 0 when freshly opened
   useEffect(() => {
     if (isOpen) {
       setStepIndex(0);
+      if (talkBackEnabled) setAutoSpeak(true);
+      window.setTimeout(() => dialogCardRef.current?.focus(), 80);
     }
-  }, [isOpen]);
+  }, [isOpen, talkBackEnabled]);
 
-  // Navigate to step's tab & scroll target into view
   useEffect(() => {
     if (!isOpen) return;
     onNavigateForTour(step.tab, step.subTab);
+
+    if (autoSpeak) {
+      void speak(`${step.title}. ${step.description} Tip: ${step.tip}`);
+    }
 
     const timer = window.setTimeout(() => {
       const el = document.querySelector(step.selector) as HTMLElement | null;
@@ -187,9 +201,8 @@ export function GuidedTourOverlay({
     }, 120);
 
     return () => window.clearTimeout(timer);
-  }, [isOpen, step.tab, step.subTab, step.selector, onNavigateForTour, measureTarget]);
+  }, [isOpen, step, autoSpeak, onNavigateForTour, measureTarget, speak]);
 
-  // Re-measure on resize/scroll
   useEffect(() => {
     if (!isOpen) return;
     const onReflow = () => measureTarget();
@@ -201,7 +214,6 @@ export function GuidedTourOverlay({
     };
   }, [isOpen, measureTarget]);
 
-  // Keyboard navigation inside tour
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -213,6 +225,7 @@ export function GuidedTourOverlay({
         if (stepIndex < TOUR_STEPS.length - 1) {
           setStepIndex((i) => i + 1);
         } else {
+          stopSpeaking();
           onClose(true);
         }
       } else if (e.key === 'ArrowLeft') {
@@ -229,7 +242,6 @@ export function GuidedTourOverlay({
   const isLast = stepIndex === TOUR_STEPS.length - 1;
   const progressPct = Math.round(((stepIndex + 1) / TOUR_STEPS.length) * 100);
 
-  // Position floating card smartly below or above spotlight, or bottom-centered on small screens
   const cardPositionStyle = (): React.CSSProperties => {
     if (!targetRect || window.innerWidth < 640) {
       return {
@@ -240,7 +252,7 @@ export function GuidedTourOverlay({
       };
     }
 
-    const cardHeight = 250;
+    const cardHeight = 270;
     const spaceBelow = window.innerHeight - (targetRect.top + targetRect.height);
     const spaceAbove = targetRect.top;
     const idealLeft = Math.max(
@@ -270,23 +282,28 @@ export function GuidedTourOverlay({
     };
   };
 
+  const handleBackdropClose = () => {
+    stopSpeaking();
+    onClose(false);
+  };
+
+  const backdropClipPath = targetRect
+    ? `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${targetRect.left}px ${targetRect.top}px, ${targetRect.left}px ${targetRect.top + targetRect.height}px, ${targetRect.left + targetRect.width}px ${targetRect.top + targetRect.height}px, ${targetRect.left + targetRect.width}px ${targetRect.top}px, ${targetRect.left}px ${targetRect.top}px)`
+    : undefined;
+
   return (
     <div
-      className="fixed inset-0 z-[100]"
+      className="fixed inset-0 z-[100] pointer-events-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="guided-tour-title"
     >
-      {/* Dimmed Backdrop (click outside to close) */}
       <div
-        className="fixed inset-0 bg-slate-950/65 backdrop-blur-[2px] transition-opacity"
-        onClick={() => {
-          stopSpeaking();
-          onClose(false);
-        }}
+        style={{ clipPath: backdropClipPath }}
+        className="fixed inset-0 bg-slate-950/75 backdrop-blur-[3px] transition-all duration-300 pointer-events-auto"
+        onClick={handleBackdropClose}
       />
 
-      {/* Glowing Spotlight Frame around target element */}
       {targetRect && (
         <div
           aria-hidden="true"
@@ -297,18 +314,18 @@ export function GuidedTourOverlay({
             width: targetRect.width,
             height: targetRect.height,
             boxShadow:
-              '0 0 0 2px rgba(34,211,238,0.95), 0 0 28px rgba(34,211,238,0.55), 0 0 0 9999px rgba(2,6,23,0.42)',
+              '0 0 0 2px rgba(34,211,238,0.98), 0 0 28px rgba(34,211,238,0.55), inset 0 0 0 1px rgba(255,255,255,0.22)',
           }}
-          className="rounded-2xl pointer-events-none transition-all duration-300 z-[101]"
+          className="rounded-xl pointer-events-none transition-all duration-300 z-[101]"
         />
       )}
 
-      {/* Floating Tour Card */}
       <div
+        ref={dialogCardRef}
+        tabIndex={-1}
         style={cardPositionStyle()}
-        className="z-[102] w-[calc(100vw-24px)] max-w-sm rounded-2xl bg-slate-950/96 text-slate-100 border border-cyan-400/50 shadow-[0_24px_64px_rgba(2,6,23,0.85)] p-4 sm:p-5 space-y-3.5 backdrop-blur-xl"
+        className="z-[102] pointer-events-auto w-[calc(100vw-24px)] max-w-sm rounded-2xl bg-slate-950/96 text-slate-100 border border-cyan-400/50 shadow-[0_24px_64px_rgba(2,6,23,0.85)] p-4 sm:p-5 space-y-3.5 backdrop-blur-xl focus:outline-none"
       >
-        {/* Top Row: Step Counter + Read Aloud + Close */}
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-cyan-300">
             <Compass className="w-3.5 h-3.5" />
@@ -318,6 +335,24 @@ export function GuidedTourOverlay({
           </div>
 
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !autoSpeak;
+                setAutoSpeak(next);
+                if (!next) stopSpeaking();
+              }}
+              aria-pressed={autoSpeak}
+              aria-label={autoSpeak ? 'Turn off automatic voice reading' : 'Auto-read every step aloud'}
+              className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors inline-flex items-center gap-1 ${
+                autoSpeak
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-slate-800 text-slate-300 hover:text-cyan-300'
+              }`}
+            >
+              {autoSpeak ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+              {autoSpeak ? 'Auto Voice' : 'Voice'}
+            </button>
             <button
               type="button"
               onClick={() => void speak(`${step.title}. ${step.description} Tip: ${step.tip}`)}
@@ -340,7 +375,6 @@ export function GuidedTourOverlay({
           </div>
         </div>
 
-        {/* Slim Progress Bar */}
         <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
           <div
             style={{ width: `${progressPct}%` }}
@@ -348,7 +382,6 @@ export function GuidedTourOverlay({
           />
         </div>
 
-        {/* Step Content */}
         <div className="space-y-2">
           <h3 id="guided-tour-title" className="text-base font-bold text-white tracking-tight">
             {step.title}
@@ -359,7 +392,6 @@ export function GuidedTourOverlay({
           </p>
         </div>
 
-        {/* Step Dots + Controls */}
         <div className="flex items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-1" aria-label="Jump to tour step">
             {TOUR_STEPS.map((s, idx) => (

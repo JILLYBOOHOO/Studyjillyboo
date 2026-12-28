@@ -1,9 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
   Box,
   CheckCircle2,
+  Code2,
+  Copy,
   Download,
   FileImage,
   FileText,
@@ -13,6 +15,8 @@ import {
   Link2,
   Loader2,
   Network,
+  Play,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
@@ -23,7 +27,9 @@ import {
 import { Explodable3DTwinViewer } from './Explodable3DTwinViewer';
 import { MathText } from './MathText';
 import { useAccessibility } from './AccessibilityContext';
+import { safeFetchJson } from '../lib/safeFetchJson';
 import type {
+  CodeLineWalkthrough,
   Course,
   DigitalTwinBlueprint,
   LectureAnalysis,
@@ -45,7 +51,7 @@ interface VisualizeAnythingStudioProps {
 }
 
 type InputSourceTab = 'upload' | 'library' | 'link' | 'text';
-type OutputModeTab = 'twin3d' | 'poster' | 'diagram' | 'mindmap';
+type OutputModeTab = 'twin3d' | 'codewalk' | 'poster' | 'diagram' | 'mindmap';
 
 const DEFAULT_SHOWCASE_PACK: UniversalVisualizationPack = {
   title: 'Transformer Self-Attention Engine (3D Digital Twin)',
@@ -316,28 +322,142 @@ const DEFAULT_SHOWCASE_PACK: UniversalVisualizationPack = {
       },
     ],
   },
+  domainKind: 'general',
+  codeWalkthrough: {
+    language: 'html',
+    title: 'Interactive Self-Attention Slider Demo (CodePen / W3Schools Style)',
+    summary:
+      'See how a Query score turns into attention percentages with live HTML + CSS + JavaScript and line-by-line plain-English explanations.',
+    runnableHtml: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { font-family: system-ui, sans-serif; background: #090f1e; color: #f8fafc; margin: 0; padding: 18px; }
+    .card { max-width: 460px; margin: 0 auto; background: #111827; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+    h2 { margin: 0 0 6px; font-size: 16px; color: #38bdf8; }
+    label { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; margin-top: 10px; }
+    input[type="range"] { width: 100%; accent-color: #22d3ee; }
+    .bar-bg { height: 14px; background: #1e293b; border-radius: 8px; overflow: hidden; margin-top: 6px; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #06b6d4, #10b981); transition: width 0.2s ease; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Attention Spotlight Simulator</h2>
+    <p style="font-size:12px;color:#94a3b8;margin:0 0 10px;">Slide how strongly "it" matches "box" vs "robot".</p>
+    <label>Match with "box" <span id="pctBox">78%</span></label>
+    <div class="bar-bg"><div id="fillBox" class="bar-fill" style="width:78%"></div></div>
+    <label>Match Strength <span id="rawScore">2.4</span></label>
+    <input id="scoreSlider" type="range" min="-2" max="4" step="0.2" value="2.4" />
+  </div>
+  <script>
+    const slider = document.getElementById('scoreSlider');
+    slider.addEventListener('input', () => {
+      const s = parseFloat(slider.value);
+      const prob = 1 / (1 + Math.exp(-s));
+      const pct = Math.round(prob * 100) + '%';
+      document.getElementById('rawScore').textContent = s.toFixed(1);
+      document.getElementById('pctBox').textContent = pct;
+      document.getElementById('fillBox').style.width = pct;
+    });
+  </script>
+</body>
+</html>`,
+    lines: [
+      {
+        lineNumber: 1,
+        code: '<div class="card">',
+        comment: 'Creates a dark container card on the page that holds our interactive attention meter.',
+        conceptTag: 'HTML Layout',
+      },
+      {
+        lineNumber: 2,
+        code: '<input id="scoreSlider" type="range" min="-2" max="4" step="0.2" value="2.4" />',
+        comment: 'Renders a draggable slider between -2 and 4 so the learner can adjust the Query-Key dot-product score.',
+        conceptTag: 'DOM Input',
+      },
+      {
+        lineNumber: 3,
+        code: "const slider = document.getElementById('scoreSlider');",
+        comment: 'Finds that slider element in memory by its unique id so JavaScript can listen to user movement.',
+        conceptTag: 'DOM Query',
+      },
+      {
+        lineNumber: 4,
+        code: "slider.addEventListener('input', () => {",
+        comment: 'Runs the callback function instantly every pixel the user drags the slider.',
+        conceptTag: 'Event Listener',
+      },
+      {
+        lineNumber: 5,
+        code: 'const prob = 1 / (1 + Math.exp(-s));',
+        comment: 'Applies the Sigmoid / Softmax curve to turn the raw similarity score into a 0%–100% attention weight.',
+        conceptTag: 'Math / Softmax',
+      },
+      {
+        lineNumber: 6,
+        code: "document.getElementById('fillBox').style.width = pct;",
+        comment: 'Updates the glowing progress bar width live in the browser without reloading the page.',
+        conceptTag: 'Live UI Update',
+      },
+    ],
+  },
 };
 
 const QUICK_TOPIC_STARTERS = [
+  {
+    title: 'Nursing Anatomy: Heart Chambers, Valves & Muscles',
+    courseCode: 'NSG201',
+    text: 'Nursing Anatomy & Physiology of the Human Heart: Visualize Right Atrium (deoxygenated venous return), Right Ventricle (pumps blood through pulmonary valve to lungs), Left Atrium (oxygenated pulmonary vein return), thick Left Ventricle Myocardium (muscle wall pumping blood into the Aorta), Tricuspid & Mitral Valves, Coronary Arteries, and SA/AV Electrical Conduction Nodes. Include clinical nursing assessment pearls for each structure.',
+  },
+  {
+    title: 'Musculoskeletal: Biceps, Triceps, Tendons & Shoulder',
+    courseCode: 'NSG202',
+    text: 'Human Upper Arm & Shoulder Musculoskeletal Anatomy for Nursing & Pre-Med: Biceps Brachii muscle belly, Triceps Brachii antagonist muscle, Deltoid cap muscle, Rotator Cuff Supraspinatus tendon, Brachial Artery & Median Nerve neurovascular bundle, and Humerus Bone & Glenohumeral Joint Capsule.',
+  },
+  {
+    title: 'CodePen Live: Animated Neon Flexbox Profile Card (HTML/CSS/JS)',
+    courseCode: 'WEB101',
+    text: `<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { background:#090f1e; color:#f8fafc; font-family:system-ui; display:flex; justify-content:center; padding:24px; }
+  .card { width:320px; background:#111827; border:1px solid #38bdf8; border-radius:16px; padding:18px; transition:transform .25s; }
+  .card:hover { transform:translateY(-4px); }
+  .row { display:flex; justify-content:space-between; align-items:center; margin-top:12px; }
+  button { background:#06b6d4; color:#090f1e; border:0; border-radius:8px; padding:8px 14px; font-weight:700; cursor:pointer; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2 id="role">Visual Learner</h2>
+    <p>Flexbox + CSS transitions make UI responsive and smooth.</p>
+    <div class="row">
+      <span id="xp">120 XP</span>
+      <button id="boost">Level Up</button>
+    </div>
+  </div>
+  <script>
+    let xp = 120;
+    document.getElementById('boost').addEventListener('click', () => {
+      xp += 50;
+      document.getElementById('xp').textContent = xp + ' XP';
+    });
+  </script>
+</body>
+</html>`,
+  },
   {
     title: 'Python Memory, Call Stack & Heap',
     courseCode: 'PRG1001',
     text: 'Visualize how Python executes a recursive function: Stack Frames in the Call Stack, Local Variables pointing to Objects on the Heap, Reference Counting & Garbage Collector, Bytecode Interpreter (PVM), and Return Value unwinding.',
   },
   {
-    title: 'Discrete Math: Graphs, BFS vs DFS & Shortest Path',
-    courseCode: 'MTH1002',
-    text: 'Visualize a Graph with Vertices, Weighted Edges, Adjacency List, Queue-driven Breadth-First Search (BFS), Stack-driven Depth-First Search (DFS), Visited Set, and Dijkstra Priority Queue.',
-  },
-  {
     title: 'Neural Network Backpropagation & Gradient Descent',
     courseCode: 'AIL1001',
     text: 'Visualize Forward Pass through Input, Hidden Weights, Activation Function, Loss Landscape Calculator, Chain-Rule Gradient Backpropagator, and Optimizer Weight Updater.',
-  },
-  {
-    title: 'TCP/IP 4-Layer Network Packet Journey',
-    courseCode: 'SYS1003',
-    text: 'Visualize how a browser HTTPS request wraps through Application Layer (HTTP/TLS), Transport Layer (TCP 3-Way Handshake & Ports), Internet Layer (IP Routing & Packets), and Link Layer (Ethernet/Wi-Fi Frames).',
   },
 ];
 
@@ -684,6 +804,329 @@ function VisualConceptDiagramCard({ diagram }: { diagram: VisualDiagramBlueprint
   );
 }
 
+function buildFallbackRunnableHtml(walkthrough: CodeLineWalkthrough): string {
+  const joinedCode = walkthrough.lines.map((l) => l.code).join('\n');
+  const escapedCode = escapeHtml(joinedCode);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { font-family: system-ui, sans-serif; background: #090f1e; color: #f8fafc; margin: 0; padding: 18px; }
+    .box { background: #111827; border: 1px solid #334155; border-radius: 12px; padding: 16px; }
+    h3 { margin: 0 0 8px; color: #38bdf8; font-size: 15px; }
+    p { margin: 0 0 10px; color: #cbd5e1; font-size: 12px; line-height: 1.5; }
+    pre { background: #020617; color: #fde68a; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h3>${escapeHtml(walkthrough.title)} (${escapeHtml(walkthrough.language.toUpperCase())})</h3>
+    <p>${escapeHtml(walkthrough.summary)}</p>
+    <pre>${escapedCode}</pre>
+  </div>
+</body>
+</html>`;
+}
+
+function CodePenLineExplainer({
+  walkthrough,
+  onJumpTo3D,
+}: {
+  walkthrough: CodeLineWalkthrough;
+  onJumpTo3D: () => void;
+}) {
+  const { speak, stopSpeaking } = useAccessibility();
+  const initialHtml = useMemo(
+    () => walkthrough.runnableHtml?.trim() || buildFallbackRunnableHtml(walkthrough),
+    [walkthrough],
+  );
+  const [editableHtml, setEditableHtml] = useState<string>(initialHtml);
+  const [appliedHtml, setAppliedHtml] = useState<string>(initialHtml);
+  const [paneMode, setPaneMode] = useState<'lines' | 'editor'>('lines');
+  const [selectedLineIdx, setSelectedLineIdx] = useState<number>(0);
+  const [speakingIdx, setSpeakingIdx] = useState<number | 'all' | null>(null);
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+
+  useEffect(() => {
+    setEditableHtml(initialHtml);
+    setAppliedHtml(initialHtml);
+    setSelectedLineIdx(0);
+    setSpeakingIdx(null);
+  }, [initialHtml]);
+
+  const selectedLine = walkthrough.lines[selectedLineIdx] || walkthrough.lines[0];
+
+  const handleSpeakLine = (idx: number) => {
+    const line = walkthrough.lines[idx];
+    if (!line) return;
+    if (speakingIdx === idx) {
+      stopSpeaking();
+      setSpeakingIdx(null);
+      return;
+    }
+    setSelectedLineIdx(idx);
+    setSpeakingIdx(idx);
+    void speak(
+      `Line ${line.lineNumber}: ${line.code}. Here is what it does: ${line.comment}`,
+      { interrupt: true },
+    ).finally(() => {
+      setSpeakingIdx((prev) => (prev === idx ? null : prev));
+    });
+  };
+
+  const handleSpeakAllLines = () => {
+    if (speakingIdx === 'all') {
+      stopSpeaking();
+      setSpeakingIdx(null);
+      return;
+    }
+    setSpeakingIdx('all');
+    const fullSpeech = `${walkthrough.title}. ${walkthrough.summary}. ` +
+      walkthrough.lines
+        .map((l) => `Line ${l.lineNumber}: ${l.comment}`)
+        .join(' ');
+    void speak(fullSpeech, { interrupt: true }).finally(() => {
+      setSpeakingIdx((prev) => (prev === 'all' ? null : prev));
+    });
+  };
+
+  const handleCopyAll = async () => {
+    const text =
+      paneMode === 'editor'
+        ? editableHtml
+        : walkthrough.lines.map((l) => `${l.code}  // ${l.comment}`).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  return (
+    <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
+      {/* Header Toolbar */}
+      <div className="px-4 py-3 bg-slate-950 text-slate-100 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Code2 className="w-4 h-4 text-cyan-400 shrink-0" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+              CodePen &amp; W3Schools Live Studio · {walkthrough.language.toUpperCase()}
+            </span>
+          </div>
+          <h3 className="text-sm font-bold text-white truncate mt-0.5">{walkthrough.title}</h3>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPaneMode('lines')}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+              paneMode === 'lines'
+                ? 'bg-cyan-500 text-slate-950 border-cyan-400'
+                : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+            }`}
+          >
+            Line-by-Line Comments ({walkthrough.lines.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setPaneMode('editor')}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+              paneMode === 'editor'
+                ? 'bg-amber-500 text-slate-950 border-amber-400'
+                : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+            }`}
+          >
+            Edit Live Code
+          </button>
+          <button
+            type="button"
+            onClick={handleSpeakAllLines}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+              speakingIdx === 'all'
+                ? 'bg-blue-600 border-blue-400 text-white'
+                : 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-400'
+            }`}
+          >
+            {speakingIdx === 'all' ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-cyan-400" />}
+            {speakingIdx === 'all' ? 'Stop Audio' : 'Hear Full Walkthrough'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyAll()}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            {copiedCode ? 'Copied' : 'Copy'}
+          </button>
+          <button
+            type="button"
+            onClick={onJumpTo3D}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white"
+          >
+            <Box className="w-3.5 h-3.5" />
+            3D Hologram View
+          </button>
+        </div>
+      </div>
+
+      {/* Split W3Schools / CodePen Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12">
+        {/* Left Pane: Line-by-Line Commented Walkthrough OR Editable HTML/CSS/JS */}
+        <div className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 flex flex-col">
+          {paneMode === 'lines' ? (
+            <>
+              <div className="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
+                <p className="text-xs text-slate-300">
+                  Click any line to inspect or press <span className="text-cyan-300 font-semibold">Listen</span> to hear what that exact line does.
+                </p>
+              </div>
+
+              {/* Active Focused Line Banner */}
+              {selectedLine && (
+                <div className="px-4 py-3 bg-cyan-950/60 border-b border-cyan-500/30 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-cyan-300">
+                      Line {selectedLine.lineNumber} Breakdown
+                      {selectedLine.conceptTag ? ` · ${selectedLine.conceptTag}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleSpeakLine(selectedLineIdx)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-bold"
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      {speakingIdx === selectedLineIdx ? 'Stop' : 'Listen to Line'}
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-100 leading-relaxed">{selectedLine.comment}</p>
+                </div>
+              )}
+
+              {/* Scrollable Line-by-Line Table */}
+              <div className="max-h-[440px] overflow-y-auto divide-y divide-slate-800/80">
+                {walkthrough.lines.map((line, idx) => {
+                  const active = idx === selectedLineIdx;
+                  return (
+                    <div
+                      key={`${line.lineNumber}-${idx}`}
+                      onClick={() => setSelectedLineIdx(idx)}
+                      className={`px-3 py-2.5 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-slate-900 border-l-4 border-l-cyan-400'
+                          : 'hover:bg-slate-900/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                          <span className="font-mono text-[11px] tabular-nums text-slate-500 w-7 shrink-0 pt-0.5 select-none">
+                            {line.lineNumber}
+                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <pre className="font-mono text-xs text-amber-200 whitespace-pre-wrap break-all leading-snug">
+                              {line.code}
+                            </pre>
+                            <p className="text-[11px] text-emerald-300 leading-snug">
+                              <span className="font-mono text-emerald-500 mr-1">//</span>
+                              {line.comment}
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSpeakLine(idx);
+                          }}
+                          aria-label={`Listen to line ${line.lineNumber}`}
+                          className={`p-1.5 rounded-md border shrink-0 ${
+                            speakingIdx === idx
+                              ? 'bg-cyan-500 border-cyan-400 text-slate-950'
+                              : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {speakingIdx === idx ? (
+                            <VolumeX className="w-3 h-3" />
+                          ) : (
+                            <Volume2 className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col flex-1">
+              <div className="px-4 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-amber-300">
+                  Editable CodePen HTML / CSS / JS
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditableHtml(initialHtml);
+                      setAppliedHtml(initialHtml);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-700 text-xs text-slate-300 hover:text-white"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAppliedHtml(editableHtml)}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
+                  >
+                    <Play className="w-3 h-3" />
+                    Run Preview
+                  </button>
+                </div>
+              </div>
+              <textarea
+                value={editableHtml}
+                onChange={(e) => setEditableHtml(e.target.value)}
+                spellCheck={false}
+                aria-label="Live interactive HTML CSS JS editor"
+                className="w-full flex-1 min-h-[440px] bg-slate-950 text-cyan-100 font-mono text-xs p-4 focus:outline-none resize-y leading-relaxed"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Right Pane: W3Schools / CodePen Sandboxed Live Preview */}
+        <div className="lg:col-span-5 bg-slate-100 dark:bg-slate-950 flex flex-col">
+          <div className="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+              Live Interactive Result (Try Clicking Controls!)
+            </span>
+            <button
+              type="button"
+              onClick={() => setAppliedHtml(editableHtml)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <Play className="w-3 h-3 text-emerald-600" />
+              Refresh Output
+            </button>
+          </div>
+          <iframe
+            title={`Live preview for ${walkthrough.title}`}
+            sandbox="allow-scripts"
+            srcDoc={appliedHtml}
+            className="w-full flex-1 min-h-[440px] bg-slate-950 border-0"
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function VisualizeAnythingStudio({
   courses,
   notes,
@@ -816,6 +1259,12 @@ export function VisualizeAnythingStudio({
         if (!selectedFile) {
           throw new Error('Choose a PDF, image, note, or code file to visualize first.');
         }
+        const MAX_WEB_UPLOAD_BYTES = 28 * 1024 * 1024;
+        if (selectedFile.size > MAX_WEB_UPLOAD_BYTES) {
+          throw new Error(
+            `"${selectedFile.name}" is ${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB, which exceeds the 28 MB web upload limit. Compress the PDF or upload the original .py / .txt / .md file instead.`,
+          );
+        }
         form.append('file', selectedFile);
         form.append('sourceTitle', sourceTitle.trim() || selectedFile.name);
         if (sourceText.trim()) form.append('sourceText', sourceText.trim());
@@ -845,16 +1294,20 @@ export function VisualizeAnythingStudio({
         setSourceContextText(sourceText.trim().slice(0, 5000));
       }
 
-      const resp = await fetch('/api/visualize/build', {
+      const { ok, data } = await safeFetchJson<UniversalVisualizationPack>('/api/visualize/build', {
         method: 'POST',
         body: form,
       });
-      const data = await resp.json();
-      if (!resp.ok) {
+      if (!ok) {
         throw new Error(data.error || 'Could not generate visualization.');
       }
-      setPack(data as UniversalVisualizationPack);
-      setOutputTab('twin3d');
+      const nextPack = data as UniversalVisualizationPack;
+      setPack(nextPack);
+      if (nextPack.domainKind === 'code' && nextPack.codeWalkthrough?.lines?.length) {
+        setOutputTab('codewalk');
+      } else {
+        setOutputTab('twin3d');
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Visualization failed.');
     } finally {
@@ -970,14 +1423,14 @@ export function VisualizeAnythingStudio({
         <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
           {(
             [
-              { id: 'upload', label: 'Upload PDF / Doc / Image', icon: Upload },
+              { id: 'upload', label: 'Upload Any Study File', icon: Upload },
               {
                 id: 'library',
                 label: `My StudyTrack Library (${libraryItems.length})`,
                 icon: BookOpen,
               },
               { id: 'link', label: 'Paste Web Link (URL)', icon: Link2 },
-              { id: 'text', label: 'Paste Notes or Topic', icon: FileText },
+              { id: 'text', label: 'Paste Code, Anatomy or Topic', icon: FileText },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -1000,7 +1453,7 @@ export function VisualizeAnythingStudio({
           })}
         </div>
 
-        {/* Tab 1: Upload PDF / Image / Doc */}
+        {/* Tab 1: Upload Any Study, Code, Anatomy, or Media File */}
         {sourceTab === 'upload' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
             <div
@@ -1021,16 +1474,17 @@ export function VisualizeAnythingStudio({
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900 truncate">
-                  {selectedFile ? selectedFile.name : 'Click or drop a PDF, slide image, notebook, or text doc'}
+                  {selectedFile
+                    ? `${selectedFile.name} (${selectedFile.size >= 1024 * 1024 ? `${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(selectedFile.size / 1024))} KB`})`
+                    : 'Click or drop ANY work, study, code, or anatomy file to digitize'}
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Supports .pdf, .png, .jpg, .webp, .txt, .md, .py, .ipynb, .csv, .json
+                  Any format: PDF, DOCX, HTML/CSS/JS/TS/Python/SQL, slide images, notes, JSON, CSV, or lecture audio/video (up to 28 MB)
                 </p>
               </div>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.py,.ipynb,.csv,.json"
                 className="hidden"
                 onChange={(e) => {
                   const picked = e.target.files?.[0] || null;
@@ -1259,12 +1713,39 @@ export function VisualizeAnythingStudio({
         )}
       </section>
 
+      {/* Quick Visual Starters Bar (Always Visible for 1-Click Nursing Anatomy & CodePen Demos) */}
+      <div className="flex flex-wrap items-center gap-1.5 px-1">
+        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+          Instant Holographic &amp; CodePen Starters:
+        </span>
+        {QUICK_TOPIC_STARTERS.map((starter) => (
+          <button
+            key={starter.title}
+            type="button"
+            disabled={generating}
+            onClick={() =>
+              void handleBuildVisualization({
+                title: starter.title,
+                courseCode: starter.courseCode,
+                text: starter.text,
+              })
+            }
+            className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-slate-800 hover:border-blue-300 text-[11px] font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
+          >
+            {starter.title}
+          </button>
+        ))}
+      </div>
+
       {/* Output Mode Switcher Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {(
             [
-              { id: 'twin3d', label: 'Explodable 3D Digital Twin', icon: Box },
+              { id: 'twin3d', label: 'Holographic 3D Twin', icon: Box },
+              ...(pack.codeWalkthrough?.lines?.length
+                ? [{ id: 'codewalk', label: 'CodePen + Line-by-Line', icon: Code2 } as const]
+                : []),
               { id: 'poster', label: 'Visual Study Poster', icon: Layers },
               { id: 'diagram', label: 'Diagram Image (.PNG / .SVG)', icon: ImageIcon },
               { id: 'mindmap', label: 'Mind Map', icon: Network },
@@ -1279,8 +1760,8 @@ export function VisualizeAnythingStudio({
                 onClick={() => setOutputTab(tab.id)}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors ${
                   active
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-slate-900 dark:bg-cyan-600 text-white border-slate-900 dark:border-cyan-500'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -1295,25 +1776,33 @@ export function VisualizeAnythingStudio({
             type="button"
             disabled={savingNote}
             onClick={() => void handleSaveToNotes()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-50"
           >
             {savingNote ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              <Save className="w-3.5 h-3.5 text-blue-700" />
+              <Save className="w-3.5 h-3.5 text-blue-700 dark:text-cyan-400" />
             )}
             Save Visualization to Smart Notes
           </button>
         )}
       </div>
 
-      {/* Output 1: Explodable Interactive 3D Digital Twin */}
+      {/* Output 1: Explodable Interactive Holographic 3D Digital Twin */}
       {outputTab === 'twin3d' && (
         <Explodable3DTwinViewer
           blueprint={pack.twin3d}
           sourceContext={sourceContextText}
           onBlueprintChange={handleTwinUpdated}
           onExportToGoogleViewer={onExportToGoogleViewer}
+        />
+      )}
+
+      {/* Output 1B: CodePen / W3Schools Interactive Live Preview + Line-by-Line Explainer */}
+      {outputTab === 'codewalk' && pack.codeWalkthrough && (
+        <CodePenLineExplainer
+          walkthrough={pack.codeWalkthrough}
+          onJumpTo3D={() => setOutputTab('twin3d')}
         />
       )}
 

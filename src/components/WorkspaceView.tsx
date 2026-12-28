@@ -10,6 +10,7 @@ import {
   FileText,
   Loader2,
   Mail,
+  Plug,
   Plus,
   RefreshCw,
   Search,
@@ -24,15 +25,19 @@ import type {
   GoogleDocContent,
   GoogleDocSummary,
   LectureAnalysis,
+  MeetingRecord,
   ModuleGuide,
   ProgressReport,
+  SmartNoteCard,
+  StudySetRecord,
 } from '../types';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { EmailView } from './EmailView';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { IntegrationsHubView } from './IntegrationsHubView';
 import { WorkspaceScheduleView } from './WorkspaceScheduleView';
 
-export type WorkspaceSubTab = 'schedule' | 'gmail' | 'calendar' | 'docs';
+export type WorkspaceSubTab = 'schedule' | 'gmail' | 'calendar' | 'docs' | 'integrations';
 
 interface WorkspaceViewProps {
   subTab: WorkspaceSubTab;
@@ -43,6 +48,9 @@ interface WorkspaceViewProps {
   tasks: ClassworkItem[];
   lectures: LectureAnalysis[];
   modules: ModuleGuide[];
+  notes: SmartNoteCard[];
+  meetings: MeetingRecord[];
+  studySets: StudySetRecord[];
   sprint: CatchUpSprint | null;
   progressReport: ProgressReport | null;
   emails: EmailMessageSummary[];
@@ -52,6 +60,7 @@ interface WorkspaceViewProps {
   onConnectGoogle: () => Promise<string | null>;
   onTokenExpired: () => void;
   onAddTask: (task: Omit<ClassworkItem, 'id' | 'createdAt'>) => Promise<void>;
+  onSaveSmartNote: (note: Omit<SmartNoteCard, 'id' | 'createdAt'>) => Promise<string | void>;
   onUpdateTaskSchedule: (
     taskId: string,
     updates: { dueDate?: string; notes?: string; estimatedMinutes?: number },
@@ -102,6 +111,9 @@ export function WorkspaceView({
   tasks,
   lectures,
   modules,
+  notes,
+  meetings,
+  studySets,
   sprint,
   progressReport,
   emails,
@@ -111,6 +123,7 @@ export function WorkspaceView({
   onConnectGoogle,
   onTokenExpired,
   onAddTask,
+  onSaveSmartNote,
   onUpdateTaskSchedule,
   onSaveModuleFromDoc,
   onOpenLibraryModule,
@@ -501,10 +514,10 @@ export function WorkspaceView({
       {/* Workspace Header & Segmented Switcher */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold text-slate-900">Google Workspace Sync</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Workspace &amp; AI Integrations</h1>
           <p className="text-sm text-slate-600">
-            Connect Gmail class updates, Google Calendar schedules, and Google Docs study guides in
-            one place.
+            Sync Gmail, Google Calendar &amp; Docs, or connect ChatGPT, Claude, Gemini, Notion,
+            Anki, and automation apps.
           </p>
         </div>
 
@@ -564,6 +577,18 @@ export function WorkspaceView({
               <FileText className="w-3.5 h-3.5" />
               Google Docs
             </button>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('integrations')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                subTab === 'integrations'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Plug className="w-3.5 h-3.5" />
+              AI &amp; Apps
+            </button>
           </div>
         </div>
       </div>
@@ -611,6 +636,19 @@ export function WorkspaceView({
           onConnectGoogle={onConnectGoogle}
           onTokenExpired={onTokenExpired}
           onUpdateTaskSchedule={onUpdateTaskSchedule}
+        />
+      )}
+
+      {subTab === 'integrations' && (
+        <IntegrationsHubView
+          courses={courses}
+          tasks={tasks}
+          lectures={lectures}
+          modules={modules}
+          notes={notes}
+          meetings={meetings}
+          studySets={studySets}
+          onSaveSmartNote={onSaveSmartNote}
         />
       )}
 

@@ -81,15 +81,22 @@ interface NetworkInformationLike extends EventTarget {
   downlink?: number;
 }
 
+export type ConnectionHealthState = 'online' | 'slow' | 'limited' | 'offline';
+
 const LOW_DATA_KEY = 'studytrack_low_data_mode_v1';
 
 export function useNetworkResilience() {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
+  const [serverReachable, setServerReachable] = useState<boolean>(true);
+  const [checkingConnection, setCheckingConnection] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [effectiveType, setEffectiveType] = useState<string>('4g');
   const [browserSaveData, setBrowserSaveData] = useState(false);
-  const [offlineReady, setOfflineReady] = useState(false);
+  const [offlineReady, setOfflineReady] = useState(() =>
+    typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller),
+  );
   const [manualLowData, setManualLowData] = useState<boolean>(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage.getItem(LOW_DATA_KEY) === '1';
@@ -98,8 +105,51 @@ export function useNetworkResilience() {
     }
   });
 
+  const checkConnectionNow = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      setServerReachable(false);
+      setLastCheckedAt(Date.now());
+      return false;
+    }
+    setCheckingConnection(true);
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 3500);
+      const resp = await fetch('/api/health', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'include',
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeout);
+      const isJson = (resp.headers.get('content-type') || '').toLowerCase().includes('application/json');
+      let ok = false;
+      if (resp.ok && isJson) {
+        const body = (await resp.json().catch(() => null)) as { ok?: boolean; status?: string } | null;
+        ok = Boolean(body && (body.ok === true || body.status === 'ok'));
+      }
+      setIsOnline(true);
+      setServerReachable(ok);
+      setLastCheckedAt(Date.now());
+      return ok;
+    } catch {
+      setServerReachable(false);
+      setLastCheckedAt(Date.now());
+      return false;
+    } finally {
+      setCheckingConnection(false);
+    }
+  }, []);
+
   useEffect(() => {
     initOfflineServiceWorker();
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then(() => setOfflineReady(true))
+        .catch(() => {});
+    }
 
     const syncConnection = () => {
       const conn = (navigator as unknown as { connection?: NetworkInformationLike }).connection;
@@ -112,11 +162,18 @@ export function useNetworkResilience() {
     const onOnline = () => {
       setIsOnline(true);
       syncConnection();
+      void checkConnectionNow();
     };
-    const onOffline = () => setIsOnline(false);
+    const onOffline = () => {
+      setIsOnline(false);
+      setServerReachable(false);
+      setLastCheckedAt(Date.now());
+    };
     const onOfflineReady = () => setOfflineReady(true);
 
     syncConnection();
+    void checkConnectionNow();
+
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('studytrack:offline-ready', onOfflineReady);
@@ -130,11 +187,20 @@ export function useNetworkResilience() {
       window.removeEventListener('studytrack:offline-ready', onOfflineReady);
       conn?.removeEventListener?.('change', syncConnection);
     };
-  }, []);
+  }, [checkConnectionNow]);
 
   const isSlowConnection =
     effectiveType === 'slow-2g' || effectiveType === '2g' || browserSaveData;
-  const lowDataActive = !isOnline || isSlowConnection || manualLowData;
+  const effectiveOffline = !isOnline || !serverReachable;
+  const lowDataActive = effectiveOffline || isSlowConnection || manualLowData;
+
+  const connectionStatus: ConnectionHealthState = !isOnline
+    ? 'offline'
+    : !serverReachable
+      ? 'limited'
+      : isSlowConnection || manualLowData
+        ? 'slow'
+        : 'online';
 
   useEffect(() => {
     document.documentElement.classList.toggle('low-data-mode', lowDataActive);
@@ -154,11 +220,17 @@ export function useNetworkResilience() {
 
   return {
     isOnline,
+    serverReachable,
+    effectiveOffline,
+    connectionStatus,
+    checkingConnection,
+    lastCheckedAt,
     effectiveType,
     isSlowConnection,
     lowDataActive,
     manualLowData,
     offlineReady,
     toggleManualLowData,
+    checkConnectionNow,
   };
 }

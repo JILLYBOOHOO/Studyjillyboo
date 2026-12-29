@@ -51,8 +51,8 @@ const PILLAR_ITEMS: Array<{ id: StudyPillar; label: string; icon: typeof Flame }
   { id: 'shorts', label: 'Shorts', icon: Flame },
   { id: 'practice', label: 'Practice', icon: CheckCircle2 },
   { id: 'tutor', label: 'AI Tutor', icon: MessageSquare },
-  { id: 'lab', label: '3D & Code Lab', icon: Box },
-  { id: 'maps', label: 'Roadmaps & Maps', icon: Compass },
+  { id: 'lab', label: '3D & Code', icon: Box },
+  { id: 'maps', label: 'Maps', icon: Compass },
 ];
 
 export function StudyHubView({
@@ -137,21 +137,18 @@ export function StudyHubView({
   return (
     <div className="space-y-5">
       {/* Unified 5-Pillar Study Navigation */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/90 px-4 py-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="study-workspace-head space-y-3">
+        <div className="space-y-3">
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
               Study Studio
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Switch effortlessly between Shorts, adaptive Practice, AI Tutor modes, 3D &amp; Code Labs, and Roadmaps
-            </p>
           </div>
 
           <div
-            role="tablist"
+            role="group"
             aria-label="Study modes"
-            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+            className="study-workspace-nav"
           >
             {PILLAR_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -160,8 +157,7 @@ export function StudyHubView({
                 <button
                   key={item.id}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => {
                     onChangePillar(item.id);
                     if (item.id === 'shorts') onChangeTutorSubTab('shorts');
@@ -194,13 +190,9 @@ export function StudyHubView({
                       onChangeTutorSubTab('roadmap');
                     }
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+                  className="study-mode-button"
                 >
-                  <Icon className="w-3.5 h-3.5 text-cyan-500" />
+                  <Icon aria-hidden="true" className="w-5 h-5" />
                   {item.label}
                 </button>
               );
@@ -210,7 +202,7 @@ export function StudyHubView({
 
         {/* Clean Contextual Sub-Mode Strip per Pillar */}
         {pillar === 'practice' && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="study-context-tabs" role="group" aria-label="Study tools">
             {practiceTabs.map((tab) => {
               const Icon = tab.icon;
               const active = effectiveTutorTab === tab.id;
@@ -219,11 +211,8 @@ export function StudyHubView({
                   key={tab.id}
                   type="button"
                   onClick={() => onChangeTutorSubTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-blue-700 text-white'
-                      : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-cyan-500/50'
-                  }`}
+                  aria-pressed={active}
+                  className="study-context-button"
                 >
                   <Icon className="w-3.5 h-3.5" />
                   {tab.label}
@@ -234,7 +223,7 @@ export function StudyHubView({
         )}
 
         {pillar === 'tutor' && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="study-context-tabs" role="group" aria-label="Study tools">
             {tutorModeTabs.map((tab) => {
               const Icon = tab.icon;
               const active = effectiveTutorTab === tab.id;
@@ -243,11 +232,8 @@ export function StudyHubView({
                   key={tab.id}
                   type="button"
                   onClick={() => onChangeTutorSubTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-blue-700 text-white'
-                      : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-cyan-500/50'
-                  }`}
+                  aria-pressed={active}
+                  className="study-context-button"
                 >
                   <Icon className="w-3.5 h-3.5" />
                   {tab.label}
@@ -258,7 +244,7 @@ export function StudyHubView({
         )}
 
         {pillar === 'maps' && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="study-context-tabs" role="group" aria-label="Study tools">
             {mapTabs.map((tab) => {
               const Icon = tab.icon;
               const active = effectiveTutorTab === tab.id;
@@ -267,11 +253,8 @@ export function StudyHubView({
                   key={tab.id}
                   type="button"
                   onClick={() => onChangeTutorSubTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-blue-700 text-white'
-                      : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-cyan-500/50'
-                  }`}
+                  aria-pressed={active}
+                  className="study-context-button"
                 >
                   <Icon className="w-3.5 h-3.5" />
                   {tab.label}

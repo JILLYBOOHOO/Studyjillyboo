@@ -5,6 +5,8 @@ import {
   Bookmark,
   BookmarkCheck,
   Brain,
+  ChevronDown,
+  ChevronUp,
   Bug,
   CheckCircle2,
   Clock,
@@ -523,6 +525,8 @@ export function StudyShortsFeed({
   });
   const [activeIndex, setActiveIndex] = useState(0);
   const [isTheaterFullscreen, setIsTheaterFullscreen] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
 
   // Interactive engagement state (persisted via userPreferences)
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>(() =>
@@ -1170,7 +1174,7 @@ export function StudyShortsFeed({
   };
 
   const accuracyPct =
-    quizAttemptCount > 0 ? Math.round((quizCorrectCount / quizAttemptCount) * 100) : 100;
+    quizAttemptCount > 0 ? Math.round((quizCorrectCount / quizAttemptCount) * 100) : null;
 
   return (
     <div
@@ -1182,7 +1186,7 @@ export function StudyShortsFeed({
     >
       {/* Top Feed Filter Strip & Mode Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3.5">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="study-context-tabs" role="group" aria-label="Shorts filters">
           {FILTER_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -1192,11 +1196,8 @@ export function StudyShortsFeed({
                 setActiveIndex(0);
                 onUpdateUserPreferences({ shortsFilterKind: tab.id });
               }}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                filterKind === tab.id
-                  ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-              }`}
+              aria-pressed={filterKind === tab.id}
+              className="study-context-button"
             >
               {tab.label}
             </button>
@@ -1214,7 +1215,7 @@ export function StudyShortsFeed({
               })
             }
             aria-pressed={autoSpeak}
-            className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
               autoSpeak
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
@@ -1234,7 +1235,7 @@ export function StudyShortsFeed({
               })
             }
             aria-pressed={autoAdvance}
-            className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
               autoAdvance
                 ? 'bg-amber-600 text-white border-amber-600'
                 : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
@@ -1247,7 +1248,7 @@ export function StudyShortsFeed({
           <button
             type="button"
             onClick={() => setIsTheaterFullscreen((v) => !v)}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 whitespace-nowrap"
           >
             {isTheaterFullscreen ? (
               <>
@@ -1286,11 +1287,7 @@ export function StudyShortsFeed({
             <div
               ref={feedContainerRef}
               aria-label="Study Shorts Vertical Swipe Feed"
-              className={`w-full overflow-y-scroll snap-y snap-mandatory scroll-smooth rounded-3xl border border-slate-300 dark:border-slate-700 shadow-2xl bg-slate-950 ${
-                isTheaterFullscreen
-                  ? 'h-[82vh] min-h-[580px]'
-                  : 'h-[74vh] min-h-[560px] max-h-[760px]'
-              }`}
+              className={`study-short-stage w-full overflow-y-scroll snap-y snap-mandatory scroll-smooth rounded-3xl border border-slate-300 dark:border-slate-700 bg-slate-950 ${isTheaterFullscreen ? "study-short-stage-theater" : ""}`}
               style={{ scrollbarWidth: 'none' }}
             >
               {allShorts.length === 0 ? (
@@ -1325,7 +1322,7 @@ export function StudyShortsFeed({
                       }}
                       data-reel-index={idx}
                       aria-label={`Study Short ${idx + 1}: ${reel.headline}`}
-                      className={`relative h-full w-full snap-start snap-always shrink-0 overflow-hidden bg-gradient-to-br ${gradient} text-white flex flex-col justify-between p-4 sm:p-5 select-none`}
+                      className={`study-short-reel relative h-full w-full snap-start snap-always shrink-0 overflow-hidden bg-gradient-to-br ${gradient} text-white flex flex-col justify-between p-4 sm:p-5 select-none`}
                     >
                       {/* Top Progress Ticker & Minimal Header */}
                       <div className="space-y-2.5 z-10">
@@ -1365,9 +1362,9 @@ export function StudyShortsFeed({
                       <div className="flex-1 flex items-center gap-3 my-3 min-h-0 z-10">
                         {/* Primary Interactive Short Content */}
                         <div className="flex-1 min-w-0 max-h-full overflow-y-auto pr-1 space-y-3">
-                          <p className="text-xs font-semibold text-amber-300 leading-snug">
-                            {reel.hookLine}
-                          </p>
+                          {reel.hookLine.trim().toLowerCase().replace(/[?!.,]+$/g, '') !== reel.headline.trim().toLowerCase().replace(/[?!.,]+$/g, '') && (
+                            <p className="text-xs font-semibold text-amber-300 leading-snug">{reel.hookLine}</p>
+                          )}
 
                           <h3 className="text-xl sm:text-2xl font-bold leading-tight text-white text-balance">
                             {reel.headline}
@@ -1680,7 +1677,7 @@ export function StudyShortsFeed({
                         </div>
 
                         {/* Authentic Right-Side Vertical Thumb Rail */}
-                        <div className="flex flex-col items-center gap-2.5 shrink-0">
+                        <div className="flex flex-col items-center gap-1.5 shrink-0 max-h-full overflow-y-auto py-1">
                           <button
                             type="button"
                             onClick={() => {
@@ -1754,7 +1751,7 @@ export function StudyShortsFeed({
                           <button
                             type="button"
                             disabled={generatingBatch}
-                            onClick={() => void handleGenerateBatch(reel.topic, true)}
+                            onClick={() => { setCreatorOpen(true); void handleGenerateBatch(reel.topic, true); }}
                             aria-label="Generate more shorts on this exact topic"
                             className="min-w-[44px] min-h-[44px] rounded-2xl bg-black/45 text-white hover:bg-black/65 border border-white/15 flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 disabled:opacity-50"
                           >
@@ -1779,9 +1776,9 @@ export function StudyShortsFeed({
                       </div>
 
                       {/* Bottom Source Scrim & Deep Audio Story CTA */}
-                      <div className="pt-2.5 border-t border-white/15 flex items-center justify-between gap-2 text-xs z-10">
-                        <span className="truncate text-slate-300">{reel.sourceLabel}</span>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs z-10">
+                        <span className="truncate min-w-0 max-w-full text-slate-300">{reel.sourceLabel}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 max-w-full">
                           {savedShortIdSet.has(reel.id) && (
                             <button
                               type="button"
@@ -1853,35 +1850,35 @@ export function StudyShortsFeed({
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Shorts Momentum &amp; Combo
+                Session progress
               </h2>
               <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
                 Best Combo: {bestCombo}x
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Shorts Watched</p>
-                <p className="text-xl font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+            <div className="study-short-metrics">
+              <div className="min-w-0 p-1.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Watched</p>
+                <p className="text-base font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
                   {Object.keys(watchedIds).length}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Current Combo</p>
-                <p className="text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
+              <div className="min-w-0 p-1.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Combo</p>
+                <p className="text-base font-bold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
                   {comboStreak}x
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Quiz Accuracy</p>
-                <p className="text-xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
-                  {accuracyPct}%
+              <div className="min-w-0 p-1.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Accuracy</p>
+                <p className="text-base font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
+                  {accuracyPct === null ? "—" : `${accuracyPct}%`}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Session XP</p>
-                <p className="text-xl font-bold text-cyan-700 dark:text-cyan-300 tabular-nums mt-0.5">
+              <div className="min-w-0 p-1.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">XP</p>
+                <p className="text-base font-bold text-cyan-700 dark:text-cyan-300 tabular-nums mt-0.5">
                   +{sessionXp}
                 </p>
               </div>
@@ -1890,15 +1887,13 @@ export function StudyShortsFeed({
 
           {/* Multi-Source Shorts Creator Studio */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 space-y-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Create Shorts From Any Source
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Clip exact moments from a video/audio, convert flashcards, drop screenshots/PDFs, or
-                generate from any topic. Saved automatically to your account.
-              </p>
-            </div>
+            <button type="button" className="study-disclosure" aria-expanded={creatorOpen}
+              aria-controls="shorts-creator" onClick={() => setCreatorOpen(v => !v)}>
+              <span className="flex items-center gap-2"><Sparkles className="w-5 h-5" /> Create Shorts</span>
+              {creatorOpen ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+            </button>
+            <div id="shorts-creator" hidden={!creatorOpen} className="space-y-3">
+            <p className="text-xs text-slate-600 dark:text-slate-400">Create from a topic, video, flashcards, or file.</p>
 
             {/* 4-Source Studio Switcher */}
             <div
@@ -1923,7 +1918,7 @@ export function StudyShortsFeed({
                     setStudioMode(id);
                     setGeneratorError(null);
                   }}
-                  className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                     studioMode === id
                       ? 'bg-white dark:bg-cyan-500 text-slate-900 dark:text-slate-950 shadow-sm'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -2179,7 +2174,7 @@ export function StudyShortsFeed({
                               max={Math.max(10, preparedMedia.durationSeconds)}
                               value={clipStartSec}
                               onChange={(e) => setClipStartSec(Math.max(0, Number(e.target.value) || 0))}
-                              className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
+                              className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
                             />
                             {preparedMedia.hasVideo && (
                               <button
@@ -2215,7 +2210,7 @@ export function StudyShortsFeed({
                               onChange={(e) =>
                                 setClipEndSec(Math.max(clipStartSec + 5, Number(e.target.value) || 30))
                               }
-                              className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
+                              className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
                             />
                             {preparedMedia.hasVideo && (
                               <button
@@ -2244,7 +2239,7 @@ export function StudyShortsFeed({
                             value={clipTitle}
                             onChange={(e) => setClipTitle(e.target.value)}
                             placeholder="Key concept..."
-                            className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-slate-100"
+                            className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-slate-100"
                           />
                         </div>
                       </div>
@@ -2372,20 +2367,17 @@ export function StudyShortsFeed({
                 </p>
               )}
             </div>
+            </div>
           </div>
 
           {/* Up Next Queue */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Up Next Queue ({allShorts.length})
-              </h3>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Arrow keys ↑ ↓ to swipe
-              </span>
-            </div>
-
-            <div className="max-h-[260px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 pr-1">
+            <button type="button" className="study-disclosure" aria-expanded={queueOpen}
+              aria-controls="shorts-queue" onClick={() => setQueueOpen(v => !v)}>
+              <span>Up next ({allShorts.length})</span>
+              {queueOpen ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+            </button>
+            <div id="shorts-queue" hidden={!queueOpen} className="max-h-[260px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 pr-1">
               {allShorts.slice(0, 18).map((item, idx) => {
                 const active = idx === activeIndex;
                 return (

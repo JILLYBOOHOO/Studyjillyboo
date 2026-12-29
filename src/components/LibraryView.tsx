@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  BookOpen,
+  Database,
+  Film,
+  NotebookPen,
+  Puzzle,
   Check,
   ChevronDown,
   ChevronUp,
@@ -197,6 +202,7 @@ export function LibraryView({
 
   // Search & Organization filters
   const [searchQuery, setSearchQuery] = useState('');
+  const [keywordsOpen, setKeywordsOpen] = useState(false);
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [activeKeyword, setActiveKeyword] = useState<string | null>(null);
 
@@ -827,7 +833,7 @@ export function LibraryView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <div className="study-workspace-head space-y-3">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">
             My Library
@@ -837,7 +843,7 @@ export function LibraryView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {voiceState === 'recording' ? (
             <div className="inline-flex items-center gap-1.5">
               <button
@@ -876,87 +882,25 @@ export function LibraryView({
             </button>
           )}
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg min-w-0">
-            <button
-              type="button"
-              onClick={() => setLibrarySubTab('materials')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                librarySubTab === 'materials'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Study Materials ({lectures.length + modules.length})
+        </div>
+        <div role="group" aria-label="Library sections" className="study-workspace-nav">
+          {([
+            { id: 'materials', label: `Materials (${lectures.length + modules.length})`, icon: FolderOpen },
+            { id: 'academy', label: 'Mastery Library', icon: BookOpen },
+            { id: 'resources', label: 'Research', icon: Database },
+            { id: 'video', label: 'Video Catch-Up', icon: Film },
+            { id: 'snip', label: 'Snip Studio', icon: Camera },
+            { id: 'notebook', label: `Notebook (${notes.length})`, icon: NotebookPen },
+            ...(powerToolsEnabled || librarySubTab === 'extension'
+              ? [{ id: 'extension' as const, label: 'Web Clipper', icon: Puzzle }]
+              : []),
+          ] as const).map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" aria-pressed={librarySubTab === id}
+              onClick={() => setLibrarySubTab(id)} className="study-mode-button">
+              <Icon aria-hidden="true" className="w-5 h-5" />
+              {label}
             </button>
-            <button
-              type="button"
-              onClick={() => setLibrarySubTab('academy')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                librarySubTab === 'academy'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Mastery Library
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibrarySubTab('resources')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                librarySubTab === 'resources'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Research &amp; Scholarships
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibrarySubTab('video')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                librarySubTab === 'video'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Video Catch-Up
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibrarySubTab('snip')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                librarySubTab === 'snip'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Snip Studio
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibrarySubTab('notebook')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                librarySubTab === 'notebook'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Smart Notebook ({notes.length})
-            </button>
-            {(powerToolsEnabled || librarySubTab === 'extension') && (
-              <button
-                type="button"
-                onClick={() => setLibrarySubTab('extension')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  librarySubTab === 'extension'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Chrome Extension
-              </button>
-            )}
-          </div>
+          ))}
         </div>
       </div>
 
@@ -1586,7 +1530,10 @@ export function LibraryView({
 
         {topKeywords.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <span className="text-xs text-slate-500 mr-1">Filter by keyword:</span>
+            <button type="button" aria-expanded={keywordsOpen} aria-controls="library-keywords"
+              onClick={() => setKeywordsOpen(v => !v)} className="study-context-button">
+              Keywords {keywordsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
             {activeKeyword && (
               <button
                 type="button"
@@ -1596,23 +1543,22 @@ export function LibraryView({
                 Clear ({activeKeyword})
               </button>
             )}
+            <div id="library-keywords" hidden={!keywordsOpen} className="study-context-tabs w-full">
             {topKeywords.map((kw) => {
               const selected = activeKeyword?.toLowerCase() === kw.toLowerCase();
               return (
                 <button
                   key={kw}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => setActiveKeyword(selected ? null : kw)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    selected
-                      ? 'bg-blue-700 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
+                  className="study-context-button"
                 >
                   {kw}
                 </button>
               );
             })}
+            </div>
           </div>
         )}
       </div>

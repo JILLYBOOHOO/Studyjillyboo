@@ -96,64 +96,46 @@ export function ScheduleHubView({
   return (
     <div className="space-y-5">
       {/* Unified Schedule & Tasks Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/90 px-4 py-3">
+      <div className="study-workspace-head space-y-3">
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-            Schedule, Tasks &amp; Live Classes
+            Schedule
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Manage deadlines, sync Gmail &amp; Calendar, or capture live lecture transcripts
-          </p>
         </div>
 
         <div
-          role="tablist"
+          role="group"
           aria-label="Schedule sections"
-          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+          className="study-workspace-nav"
         >
           <button
             type="button"
-            role="tab"
-            aria-selected={section === 'tasks'}
+            aria-pressed={section === 'tasks'}
             onClick={() => onChangeSection('tasks')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              section === 'tasks'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            className="study-mode-button"
           >
-            <CheckSquare className="w-3.5 h-3.5 text-emerald-500" />
+            <CheckSquare aria-hidden="true" className="w-5 h-5" />
             Classwork ({openTasksCount})
           </button>
 
           <button
             type="button"
-            role="tab"
-            aria-selected={section === 'calendar'}
+            aria-pressed={section === 'calendar'}
             onClick={() => onChangeSection('calendar')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              section === 'calendar'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            className="study-mode-button"
           >
-            <CalendarClock className="w-3.5 h-3.5 text-cyan-500" />
-            Calendar &amp; Google Sync
+            <CalendarClock aria-hidden="true" className="w-5 h-5" />
+            Calendar &amp; Sync
           </button>
 
           <button
             type="button"
-            role="tab"
-            aria-selected={section === 'meetings'}
+            aria-pressed={section === 'meetings'}
             onClick={() => onChangeSection('meetings')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              section === 'meetings'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            className="study-mode-button"
           >
-            <Video className="w-3.5 h-3.5 text-rose-500" />
-            Live Meetings ({meetings.length})
+            <Video aria-hidden="true" className="w-5 h-5" />
+            Live Classes ({meetings.length})
           </button>
         </div>
       </div>

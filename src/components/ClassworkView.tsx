@@ -29,7 +29,7 @@ const STATUS_FILTERS: Array<'All' | ClassworkStatus> = [
 function StatusLabel({ status }: { status: ClassworkStatus }) {
   if (status === 'Urgent Catch-Up') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-300">
         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
         Urgent Catch-Up
       </span>
@@ -37,7 +37,7 @@ function StatusLabel({ status }: { status: ClassworkStatus }) {
   }
   if (status === 'In Progress') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
         <Clock className="w-3.5 h-3.5 shrink-0" />
         In Progress
       </span>
@@ -45,14 +45,14 @@ function StatusLabel({ status }: { status: ClassworkStatus }) {
   }
   if (status === 'Completed') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
         Completed
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
       <Circle className="w-3.5 h-3.5 shrink-0" />
       Upcoming
     </span>
@@ -86,12 +86,12 @@ export function ClassworkView({
   }, [tasks, searchQuery, statusFilter, courseFilter]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Classwork & Catch-Up Queue</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Classwork</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Track every missed Zoom lecture, lab, reading, and assignment in one place.
+            Assignments, lectures and deadlines.
           </p>
         </div>
         <button
@@ -106,17 +106,13 @@ export function ClassworkView({
 
       {/* Filter & Search Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="study-context-tabs" role="group" aria-label="Task status filter">
           {STATUS_FILTERS.map((status) => (
             <button
               key={status}
               type="button"
               onClick={() => setStatusFilter(status)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                statusFilter === status
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className="study-context-button" aria-pressed={statusFilter === status}
             >
               {status}
             </button>
@@ -130,7 +126,7 @@ export function ClassworkView({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search tasks or notes..."
+              aria-label="Search tasks or notes" placeholder="Search tasks or notes..."
               className="w-full sm:w-56 pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
             />
           </div>
@@ -176,21 +172,22 @@ export function ClassworkView({
         ) : (
           <div className="divide-y divide-slate-200">
             <div className="hidden md:grid md:grid-cols-12 gap-4 px-5 py-3 bg-slate-50 text-xs font-medium text-slate-500">
-              <div className="col-span-5">Item & Course</div>
+              <div className="col-span-4">Item & Course</div>
               <div className="col-span-2">Status</div>
               <div className="col-span-2">Due Date</div>
               <div className="col-span-1 text-right">Est.</div>
-              <div className="col-span-2 text-right">Update</div>
+              <div className="col-span-3 text-right">Update</div>
             </div>
 
             {filteredTasks.map((task) => {
               const isExpanded = expandedId === task.id;
               return (
-                <div key={task.id} className="px-5 py-4 hover:bg-slate-50/70 transition-colors">
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-center">
-                    <div className="md:col-span-5 min-w-0">
+                <div key={task.id} className="px-3 sm:px-5 py-3 hover:bg-slate-50/70 transition-colors">
+                  <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)] md:grid-cols-12 gap-2 md:gap-3 items-center">
+                    <div className="col-span-2 md:col-span-4 min-w-0">
                       <button
                         type="button"
+                        aria-expanded={isExpanded}
                         onClick={() => setExpandedId(isExpanded ? null : task.id)}
                         className="text-left w-full group"
                       >
@@ -218,21 +215,21 @@ export function ClassworkView({
                     </div>
 
                     <div className="md:col-span-2 text-xs font-mono text-slate-600 tabular-nums">
-                      {task.dueDate}
+                      <span className="md:hidden">Due </span>{task.dueDate}
                     </div>
 
                     <div className="md:col-span-1 md:text-right text-xs font-mono text-slate-600 tabular-nums">
-                      {task.estimatedMinutes}m
+                      <span className="md:hidden">Est. </span>{task.estimatedMinutes}m
                     </div>
 
-                    <div className="md:col-span-2 flex items-center md:justify-end gap-2">
+                    <div className="md:col-span-3 flex items-center justify-end gap-1 min-w-0">
                       <select
                         value={task.status}
                         aria-label={`Change status for ${task.title}`}
                         onChange={(e) =>
                           onUpdateStatus(task.id, e.target.value as ClassworkStatus)
                         }
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                        className="min-w-0 w-full min-h-[44px] rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                       >
                         <option value="Urgent Catch-Up">Urgent Catch-Up</option>
                         <option value="In Progress">In Progress</option>
@@ -244,7 +241,7 @@ export function ClassworkView({
                         type="button"
                         onClick={() => onDeleteTask(task.id)}
                         aria-label={`Delete ${task.title}`}
-                        className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-slate-100 rounded-md transition-colors"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-slate-500 hover:text-red-700 hover:bg-slate-100 rounded-md transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

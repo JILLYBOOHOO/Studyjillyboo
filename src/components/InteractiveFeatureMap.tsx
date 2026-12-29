@@ -84,11 +84,20 @@ interface InteractiveFeatureMapProps {
       | 'bossrush'
       | 'duels'
       | 'materials'
+      | 'academy'
       | 'resources'
+      | 'community_qna'
       | 'video'
       | 'snip'
       | 'notebook'
-      | 'extension',
+      | 'extension'
+      | 'dna'
+      | 'kmap'
+      | 'teachai'
+      | 'examsos'
+      | 'camera'
+      | 'marketplace'
+      | 'simlabs',
   ) => void;
   onOpenThemeStudio: () => void;
   onOpenDeadlineModal: () => void;

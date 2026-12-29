@@ -1428,6 +1428,9 @@
         "highContrast": { "type": "boolean" },
         "simplifiedFocusMode": { "type": "boolean" },
         "reducedMotion": { "type": "boolean" },
+        "powerToolsEnabled": { "type": "boolean" },
+        "firstWinCompleted": { "type": "boolean" },
+        "preferredLearningVibe": { "type": "string", "enum": ["auditory", "visual", "hands_on", "reading"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -1452,6 +1455,170 @@
         "reducedMotion",
         "createdAt",
         "updatedAt"
+      ]
+    },
+    "AdaptiveDnaProfile": {
+      "title": "AdaptiveDnaProfile",
+      "description": "Empirical modality effectiveness scores and learning DNA signals per student.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "preferredStyle": { "type": "string", "enum": ["auditory", "visual", "hands_on", "reading"] },
+        "strongestModality": { "type": "string" },
+        "modalities": { "type": "object" },
+        "recentSignals": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "preferredStyle", "strongestModality", "modalities", "recentSignals", "createdAt", "updatedAt"]
+    },
+    "UniversalKnowledgeMap": {
+      "title": "UniversalKnowledgeMap",
+      "description": "Cross-subject concept nodes and dependency edges connecting courses.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mapTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "synthesisInsight": { "type": "string", "maxLength": 1200 },
+        "nodes": { "type": "array" },
+        "edges": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "mapTitle", "synthesisInsight", "nodes", "edges", "createdAt", "updatedAt"]
+    },
+    "EmergencyExamPlan": {
+      "title": "EmergencyExamPlan",
+      "description": "Time-boxed countdown exam triage schedule and survival drill set.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "examTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "hoursRemaining": { "type": "number" },
+        "strategyHeadline": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "triageSummary": { "type": "string", "maxLength": 1000 },
+        "blocks": { "type": "array" },
+        "cheatSheetPoints": { "type": "array" },
+        "survivalQuestions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "courseCode",
+        "examTitle",
+        "hoursRemaining",
+        "strategyHeadline",
+        "triageSummary",
+        "blocks",
+        "cheatSheetPoints",
+        "survivalQuestions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketplaceItem": {
+      "title": "MarketplaceItem",
+      "description": "Community-published study decks, 3D model blueprints, WCAG themes, simulations, templates, and roadmaps.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 600 },
+        "kind": { "type": "string", "enum": ["study_deck", "quiz", "exam", "model_3d", "theme", "template", "simulation", "roadmap"] },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "tags": { "type": "array" },
+        "payloadJson": { "type": "string", "maxLength": 24000 },
+        "likesCount": { "type": "number" },
+        "importsCount": { "type": "number" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "creatorId",
+        "creatorName",
+        "title",
+        "description",
+        "kind",
+        "courseCode",
+        "tags",
+        "payloadJson",
+        "likesCount",
+        "importsCount",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityQuestion": {
+      "title": "CommunityQuestion",
+      "description": "Peer Q&A question posted by a student for community answers and verification.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "courseCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "body": { "type": "string", "minLength": 3, "maxLength": 3000 },
+        "tags": { "type": "array" },
+        "sourceUrl": { "type": "string", "maxLength": 400 },
+        "sourceVerified": { "type": "boolean" },
+        "upvotes": { "type": "number" },
+        "upvotedBy": { "type": "array" },
+        "answersCount": { "type": "number" },
+        "acceptedAnswerId": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId", "authorName", "courseCode", "title", "body", "tags",
+        "sourceUrl", "sourceVerified", "upvotes", "upvotedBy",
+        "answersCount", "acceptedAnswerId", "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityAnswer": {
+      "title": "CommunityAnswer",
+      "description": "Peer answer to a CommunityQuestion with optional verified source citation.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 3000 },
+        "citationUrl": { "type": "string", "maxLength": 400 },
+        "citationVerified": { "type": "boolean" },
+        "upvotes": { "type": "number" },
+        "upvotedBy": { "type": "array" },
+        "isAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "questionId", "authorId", "authorName", "body", "citationUrl",
+        "citationVerified", "upvotes", "upvotedBy", "isAccepted",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StudyBuddyContact": {
+      "title": "StudyBuddyContact",
+      "description": "Saved friend/study buddy contact for live study sessions and Quizlet-style duels.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buddyName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "buddyHandle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "courseFocus": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "invitesSent": { "type": "number" },
+        "lastDuelRoomId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "buddyName", "buddyHandle", "courseFocus",
+        "invitesSent", "lastDuelRoomId", "createdAt", "updatedAt"
       ]
     }
   },
@@ -1536,6 +1703,22 @@
       "schema": { "$ref": "#/entities/UserStudyPreferences" },
       "description": "Singleton user preference settings synced across sessions and devices."
     },
+    "/users/{userId}/learningDna/{docId}": {
+      "schema": { "$ref": "#/entities/AdaptiveDnaProfile" },
+      "description": "Adaptive Learning DNA tracking empirical modality effectiveness."
+    },
+    "/users/{userId}/knowledgeMaps/{mapId}": {
+      "schema": { "$ref": "#/entities/UniversalKnowledgeMap" },
+      "description": "Saved Universal Knowledge Maps connecting concepts across courses."
+    },
+    "/users/{userId}/examPlans/{planId}": {
+      "schema": { "$ref": "#/entities/EmergencyExamPlan" },
+      "description": "Saved Emergency Exam Mode triage schedules and survival drills."
+    },
+    "/marketplaceItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MarketplaceItem" },
+      "description": "Published community Learning Marketplace decks, 3D blueprints, themes, templates, simulations, and roadmaps."
+    },
     "/sharedChallenges/{challengeId}": {
       "schema": { "$ref": "#/entities/SharedChallenge" },
       "description": "Shareable live classmate Speed Duel room or shared flashcard Study Deck."
@@ -1543,6 +1726,18 @@
     "/sharedChallenges/{challengeId}/entries/{entryId}": {
       "schema": { "$ref": "#/entities/SharedChallengeEntry" },
       "description": "Live duel scoreboard entry owned by the competing participant UID."
+    },
+    "/users/{userId}/studyBuddies/{buddyId}": {
+      "schema": { "$ref": "#/entities/StudyBuddyContact" },
+      "description": "Saved study buddies and duel invites owned by the student."
+    },
+    "/communityQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/CommunityQuestion" },
+      "description": "Community peer study questions searchable across authenticated students."
+    },
+    "/communityQuestions/{questionId}/answers/{answerId}": {
+      "schema": { "$ref": "#/entities/CommunityAnswer" },
+      "description": "Peer answers and citations attached to a community question."
     }
   }
 }

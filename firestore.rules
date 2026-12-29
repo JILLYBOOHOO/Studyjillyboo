@@ -627,6 +627,7 @@ service cloud.firestore {
           'shortsSavedIds', 'quizMasteryUntil100', 'colorMode', 'themePresetId',
           'fontTheme', 'textScale', 'speechRate', 'dyslexiaFriendly',
           'highContrast', 'simplifiedFocusMode', 'reducedMotion',
+          'powerToolsEnabled', 'firstWinCompleted', 'preferredLearningVibe',
           'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
@@ -641,12 +642,15 @@ service cloud.firestore {
         && data.colorMode in ['light', 'dark']
         && data.themePresetId is string && data.themePresetId.size() >= 1 && data.themePresetId.size() <= 80
         && data.fontTheme is string && data.fontTheme.size() >= 1 && data.fontTheme.size() <= 40
-        && (data.textScale is int || data.textScale is float) && data.textScale >= 0.75 && data.textScale <= 1.75
+        && (data.textScale is int || data.textScale is float) && data.textScale >= 0.75 && data.textScale <= 2.0
         && (data.speechRate is int || data.speechRate is float) && data.speechRate >= 0.5 && data.speechRate <= 2.5
         && data.dyslexiaFriendly is bool
         && data.highContrast is bool
         && data.simplifiedFocusMode is bool
         && data.reducedMotion is bool
+        && (!('powerToolsEnabled' in data) || data.powerToolsEnabled is bool)
+        && (!('firstWinCompleted' in data) || data.firstWinCompleted is bool)
+        && (!('preferredLearningVibe' in data) || data.preferredLearningVibe in ['auditory', 'visual', 'hands_on', 'reading'])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -691,6 +695,165 @@ service cloud.firestore {
         && data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100
         && data.bestCombo is int && data.bestCombo >= 0 && data.bestCombo <= 20
         && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 3600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdaptiveDnaProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'preferredStyle', 'strongestModality', 'modalities',
+          'recentSignals', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'preferredStyle', 'strongestModality', 'modalities',
+          'recentSignals', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.preferredStyle in ['auditory', 'visual', 'hands_on', 'reading']
+        && data.strongestModality in [
+          'visual_3d', 'audio_story', 'shorts_feed', 'flashcards',
+          'socratic_ai', 'code_lab', 'sim_labs', 'teach_ai'
+        ]
+        && data.modalities is map && data.modalities.keys().size() <= 10
+        && isBoundedMapList(data.recentSignals, 25)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUniversalKnowledgeMap(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'mapTitle', 'synthesisInsight', 'nodes', 'edges',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'mapTitle', 'synthesisInsight', 'nodes', 'edges',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.mapTitle is string && data.mapTitle.size() >= 1 && data.mapTitle.size() <= 180
+        && data.synthesisInsight is string && data.synthesisInsight.size() <= 1200
+        && isBoundedMapList(data.nodes, 16)
+        && isBoundedMapList(data.edges, 24)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmergencyExamPlan(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'courseCode', 'examTitle', 'hoursRemaining',
+          'strategyHeadline', 'triageSummary', 'blocks', 'cheatSheetPoints',
+          'survivalQuestions', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'courseCode', 'examTitle', 'hoursRemaining',
+          'strategyHeadline', 'triageSummary', 'blocks', 'cheatSheetPoints',
+          'survivalQuestions', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && data.examTitle is string && data.examTitle.size() >= 1 && data.examTitle.size() <= 160
+        && (data.hoursRemaining is int || data.hoursRemaining is float) && data.hoursRemaining >= 0.5 && data.hoursRemaining <= 168
+        && data.strategyHeadline is string && data.strategyHeadline.size() >= 1 && data.strategyHeadline.size() <= 200
+        && data.triageSummary is string && data.triageSummary.size() <= 1000
+        && isBoundedMapList(data.blocks, 12)
+        && isBoundedStringList(data.cheatSheetPoints, 15)
+        && isBoundedMapList(data.survivalQuestions, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketplaceItem(data, uid) {
+      return data.keys().hasAll([
+          'creatorId', 'creatorName', 'title', 'description', 'kind',
+          'courseCode', 'tags', 'payloadJson', 'likesCount', 'importsCount',
+          'published', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'creatorId', 'creatorName', 'title', 'description', 'kind',
+          'courseCode', 'tags', 'payloadJson', 'likesCount', 'importsCount',
+          'published', 'createdAt', 'updatedAt'
+        ])
+        && data.creatorId is string && data.creatorId == uid && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.description is string && data.description.size() <= 600
+        && data.kind in ['study_deck', 'quiz', 'exam', 'model_3d', 'theme', 'template', 'simulation', 'roadmap']
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && isBoundedStringList(data.tags, 8)
+        && data.payloadJson is string && data.payloadJson.size() <= 24000
+        && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
+        && data.importsCount is int && data.importsCount >= 0 && data.importsCount <= 1000000
+        && data.published is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyBuddyContact(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'buddyName', 'buddyHandle', 'courseFocus',
+          'invitesSent', 'lastDuelRoomId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'buddyName', 'buddyHandle', 'courseFocus',
+          'invitesSent', 'lastDuelRoomId', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.buddyName is string && data.buddyName.size() >= 1 && data.buddyName.size() <= 80
+        && data.buddyHandle is string && data.buddyHandle.size() >= 1 && data.buddyHandle.size() <= 80
+        && data.courseFocus is string && data.courseFocus.size() >= 1 && data.courseFocus.size() <= 24
+        && data.invitesSent is int && data.invitesSent >= 0 && data.invitesSent <= 10000
+        && data.lastDuelRoomId is string && data.lastDuelRoomId.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityQuestion(data, uid) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'courseCode', 'title', 'body', 'tags',
+          'sourceUrl', 'sourceVerified', 'upvotes', 'upvotedBy',
+          'answersCount', 'acceptedAnswerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'courseCode', 'title', 'body', 'tags',
+          'sourceUrl', 'sourceVerified', 'upvotes', 'upvotedBy',
+          'answersCount', 'acceptedAnswerId', 'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && data.authorId == uid && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 24
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+        && data.body is string && data.body.size() >= 3 && data.body.size() <= 3000
+        && isBoundedStringList(data.tags, 6)
+        && data.sourceUrl is string && data.sourceUrl.size() <= 400
+        && data.sourceVerified is bool
+        && data.upvotes is int && data.upvotes >= 0 && data.upvotes <= 100000
+        && isBoundedStringList(data.upvotedBy, 500)
+        && data.answersCount is int && data.answersCount >= 0 && data.answersCount <= 5000
+        && data.acceptedAnswerId is string && data.acceptedAnswerId.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityAnswer(data, uid, questionId) {
+      return data.keys().hasAll([
+          'questionId', 'authorId', 'authorName', 'body', 'citationUrl',
+          'citationVerified', 'upvotes', 'upvotedBy', 'isAccepted',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'questionId', 'authorId', 'authorName', 'body', 'citationUrl',
+          'citationVerified', 'upvotes', 'upvotedBy', 'isAccepted',
+          'createdAt', 'updatedAt'
+        ])
+        && data.questionId is string && data.questionId == questionId && isValidId(data.questionId)
+        && data.authorId is string && data.authorId == uid && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 3000
+        && data.citationUrl is string && data.citationUrl.size() <= 400
+        && data.citationVerified is bool
+        && data.upvotes is int && data.upvotes >= 0 && data.upvotes <= 100000
+        && isBoundedStringList(data.upvotedBy, 500)
+        && data.isAccepted is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1053,9 +1216,105 @@ service cloud.firestore {
           && isValidUserStudyPreferences(incoming(), userId)
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'shortsVibe', 'shortsAutoSpeak', 'shortsAutoAdvance',
+            'shortsFilterKind', 'shortsCourseCode', 'shortsLikedIds',
+            'shortsSavedIds', 'quizMasteryUntil100', 'colorMode', 'themePresetId',
+            'fontTheme', 'textScale', 'speechRate', 'dyslexiaFriendly',
+            'highContrast', 'simplifiedFocusMode', 'reducedMotion',
+            'powerToolsEnabled', 'firstWinCompleted', 'preferredLearningVibe',
+            'updatedAt'
+          ]);
         allow delete: if isOwner(userId) && isValidId(userId) && prefId == 'settings';
       }
+
+      match /learningDna/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && docId == 'profile';
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && docId == 'profile'
+          && isValidAdaptiveDnaProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && docId == 'profile'
+          && isValidAdaptiveDnaProfile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'preferredStyle', 'strongestModality', 'modalities', 'recentSignals', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && docId == 'profile';
+      }
+
+      match /knowledgeMaps/{mapId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(mapId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(mapId)
+          && isValidUniversalKnowledgeMap(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(mapId);
+      }
+
+      match /examPlans/{planId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(planId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(planId)
+          && isValidEmergencyExamPlan(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(planId);
+      }
+
+      match /studyBuddies/{buddyId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(buddyId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(buddyId)
+          && isValidStudyBuddyContact(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(buddyId)
+          && isValidStudyBuddyContact(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'invitesSent', 'lastDuelRoomId', 'courseFocus', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(buddyId);
+      }
+    }
+
+    match /marketplaceItems/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId)
+        && (existing().published == true || existing().creatorId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.published == true;
+      allow create: if isSignedIn() && isValidId(itemId)
+        && isValidMarketplaceItem(incoming(), request.auth.uid)
+        && incoming().likesCount == 0
+        && incoming().importsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(itemId)
+        && isValidMarketplaceItem(incoming(), existing().creatorId)
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1)
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['importsCount', 'updatedAt'])
+            && incoming().importsCount == existing().importsCount + 1)
+        );
+      allow delete: if isSignedIn() && isValidId(itemId)
+        && existing().creatorId == request.auth.uid;
     }
 
     match /sharedChallenges/{challengeId} {
@@ -1091,6 +1350,91 @@ service cloud.firestore {
           ]);
         allow delete: if isSignedIn() && isValidId(challengeId) && isValidId(entryId)
           && entryId == request.auth.uid;
+      }
+    }
+
+    match /communityQuestions/{questionId} {
+      allow get: if isSignedIn() && isValidId(questionId);
+      allow list: if isSignedIn() && resource.data.authorId is string;
+      allow create: if isSignedIn() && isValidId(questionId)
+        && isValidCommunityQuestion(incoming(), request.auth.uid)
+        && incoming().upvotes == 0
+        && incoming().upvotedBy.size() == 0
+        && incoming().answersCount == 0
+        && incoming().acceptedAnswerId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(questionId)
+        && isValidCommunityQuestion(incoming(), existing().authorId)
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'body', 'tags', 'courseCode', 'sourceUrl', 'sourceVerified', 'updatedAt'
+            ]))
+          || (existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'acceptedAnswerId', 'updatedAt'
+            ]))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['answersCount', 'updatedAt'])
+            && incoming().answersCount == existing().answersCount + 1)
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'upvotedBy', 'updatedAt'])
+            && !(request.auth.uid in existing().upvotedBy)
+            && request.auth.uid in incoming().upvotedBy
+            && incoming().upvotedBy.hasAll(existing().upvotedBy)
+            && incoming().upvotedBy.size() == existing().upvotedBy.size() + 1
+            && incoming().upvotes == existing().upvotes + 1)
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'upvotedBy', 'updatedAt'])
+            && (request.auth.uid in existing().upvotedBy)
+            && !(request.auth.uid in incoming().upvotedBy)
+            && existing().upvotedBy.hasAll(incoming().upvotedBy)
+            && incoming().upvotedBy.size() == existing().upvotedBy.size() - 1
+            && incoming().upvotes == existing().upvotes - 1)
+        );
+      allow delete: if isSignedIn() && isValidId(questionId)
+        && existing().authorId == request.auth.uid;
+
+      match /answers/{answerId} {
+        allow get: if isSignedIn() && isValidId(questionId) && isValidId(answerId);
+        allow list: if isSignedIn() && isValidId(questionId) && resource.data.questionId == questionId;
+        allow create: if isSignedIn() && isValidId(questionId) && isValidId(answerId)
+          && isValidCommunityAnswer(incoming(), request.auth.uid, questionId)
+          && incoming().upvotes == 0
+          && incoming().upvotedBy.size() == 0
+          && incoming().isAccepted == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/communityQuestions/$(questionId));
+        allow update: if isSignedIn() && isValidId(questionId) && isValidId(answerId)
+          && isValidCommunityAnswer(incoming(), existing().authorId, questionId)
+          && incoming().authorId == existing().authorId
+          && incoming().questionId == existing().questionId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().authorId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'body', 'citationUrl', 'citationVerified', 'updatedAt'
+              ]))
+            || (get(/databases/$(database)/documents/communityQuestions/$(questionId)).data.authorId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['isAccepted', 'updatedAt']))
+            || (incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'upvotedBy', 'updatedAt'])
+              && !(request.auth.uid in existing().upvotedBy)
+              && request.auth.uid in incoming().upvotedBy
+              && incoming().upvotedBy.hasAll(existing().upvotedBy)
+              && incoming().upvotedBy.size() == existing().upvotedBy.size() + 1
+              && incoming().upvotes == existing().upvotes + 1)
+            || (incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'upvotedBy', 'updatedAt'])
+              && (request.auth.uid in existing().upvotedBy)
+              && !(request.auth.uid in incoming().upvotedBy)
+              && existing().upvotedBy.hasAll(incoming().upvotedBy)
+              && incoming().upvotedBy.size() == existing().upvotedBy.size() - 1
+              && incoming().upvotes == existing().upvotes - 1)
+          );
+        allow delete: if isSignedIn() && isValidId(questionId) && isValidId(answerId)
+          && existing().authorId == request.auth.uid;
       }
     }
   }

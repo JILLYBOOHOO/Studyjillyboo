@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getRelativeLuminance } from '../lib/themeContrast';
 import { useAccessibility } from './AccessibilityContext';
 
 export function ThemeBackgroundLayer() {
@@ -146,17 +147,45 @@ export function ThemeBackgroundLayer() {
     return (
       <div
         aria-hidden="true"
-        className="fixed inset-0 -z-20 pointer-events-none bg-white"
+        className={`fixed inset-0 -z-20 pointer-events-none ${
+          colorMode === 'dark' ? 'bg-slate-950' : 'bg-white'
+        }`}
       />
     );
   }
 
+  const gradientIsLight = getRelativeLuminance(themeConfig.gradientColor1) > 0.45;
+  const solidIsLight = getRelativeLuminance(themeConfig.solidColor || '#faf7f0') > 0.45;
+
+  const darkFallbackGradient = `linear-gradient(${themeConfig.gradientAngle}deg, #050814, #0b1430 52%, #120d26)`;
+  const lightFallbackGradient = `linear-gradient(${themeConfig.gradientAngle}deg, #fcfaf4, #f6f0e3 52%, #faf6ec)`;
+
   const fallbackGradient =
     colorMode === 'dark'
-      ? `linear-gradient(${themeConfig.gradientAngle}deg, ${themeConfig.gradientColor1}, ${themeConfig.gradientColor2} 52%, ${themeConfig.gradientColor3})`
-      : `linear-gradient(${themeConfig.gradientAngle}deg, #f8fafc, #eef4ff 52%, #f8f5ef)`;
+      ? !gradientIsLight
+        ? `linear-gradient(${themeConfig.gradientAngle}deg, ${themeConfig.gradientColor1}, ${themeConfig.gradientColor2} 52%, ${themeConfig.gradientColor3})`
+        : darkFallbackGradient
+      : gradientIsLight
+        ? `linear-gradient(${themeConfig.gradientAngle}deg, ${themeConfig.gradientColor1}, ${themeConfig.gradientColor2} 52%, ${themeConfig.gradientColor3})`
+        : lightFallbackGradient;
 
-  const activeGradient = `linear-gradient(${themeConfig.gradientAngle}deg, ${themeConfig.gradientColor1} 0%, ${themeConfig.gradientColor2} 50%, ${themeConfig.gradientColor3} 100%)`;
+  const activeGradient =
+    colorMode === 'dark'
+      ? !gradientIsLight || themeConfig.customPaletteEnabled
+        ? `linear-gradient(${themeConfig.gradientAngle}deg, ${themeConfig.gradientColor1} 0%, ${themeConfig.gradientColor2} 50%, ${themeConfig.gradientColor3} 100%)`
+        : darkFallbackGradient
+      : gradientIsLight || themeConfig.customPaletteEnabled
+        ? `linear-gradient(${themeConfig.gradientAngle}deg, ${themeConfig.gradientColor1} 0%, ${themeConfig.gradientColor2} 50%, ${themeConfig.gradientColor3} 100%)`
+        : lightFallbackGradient;
+
+  const resolvedSolidColor =
+    colorMode === 'dark'
+      ? !solidIsLight || themeConfig.customPaletteEnabled
+        ? themeConfig.solidColor || '#050814'
+        : '#050814'
+      : solidIsLight || themeConfig.customPaletteEnabled
+        ? themeConfig.solidColor || '#faf7f0'
+        : '#faf7f0';
 
   const dimAlpha = Math.max(0, Math.min(0.88, themeConfig.backgroundDimOpacity));
   const blurPx = Math.max(0, Math.min(20, themeConfig.backgroundBlurPx));
@@ -168,7 +197,7 @@ export function ThemeBackgroundLayer() {
         <div
           className="absolute inset-0 transition-colors duration-300"
           style={{
-            backgroundColor: themeConfig.solidColor || (colorMode === 'dark' ? '#050814' : '#f8fafc'),
+            backgroundColor: resolvedSolidColor,
           }}
         />
       )}

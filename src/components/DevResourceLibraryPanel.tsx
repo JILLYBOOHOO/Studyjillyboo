@@ -19,7 +19,7 @@ import {
 import {
   DEV_RESOURCE_CATEGORIES,
   VERIFIED_DEV_RESOURCES,
-} from '../data/verifiedDevResources';
+} from '../lib/devResourcesCatalog';
 import type {
   DevResourceCategory,
   DevResourceItem,

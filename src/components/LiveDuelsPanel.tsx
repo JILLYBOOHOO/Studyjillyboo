@@ -7,14 +7,23 @@ import {
   Layers,
   Loader2,
   Play,
+  Plus,
+  Send,
   Share2,
+  Stethoscope,
+  Trash2,
   Trophy,
+  UserPlus,
   Users,
   XCircle,
 } from 'lucide-react';
 import {
   createSharedChallengeDoc,
+  createStudyBuddyDoc,
+  deleteStudyBuddyDoc,
+  incrementStudyBuddyInviteDoc,
   listMySharedChallenges,
+  loadStudyBuddies,
   subscribeSharedChallenge,
   submitSharedChallengeEntryDoc,
 } from '../lib/firestoreStore';
@@ -26,6 +35,7 @@ import type {
   SharedChallengeEntry,
   SharedChallengeMode,
   SharedChallengeQuestion,
+  StudyBuddyContact,
   StudySetRecord,
 } from '../types';
 
@@ -94,6 +104,64 @@ const DEFAULT_DUEL_QUESTIONS: SharedChallengeQuestion[] = [
   },
 ];
 
+const NURSING_DUEL_QUESTIONS: SharedChallengeQuestion[] = [
+  {
+    prompt: 'Where is the mitral valve Point of Maximal Impulse (PMI) auscultated in an adult?',
+    options: [
+      '5th intercostal space, left midclavicular line',
+      '2nd intercostal space, right sternal border',
+      '2nd intercostal space, left sternal border',
+      '4th intercostal space, right midclavicular line',
+    ],
+    correctIndex: 0,
+    explanation: 'The cardiac apex / mitral listening post sits at the 5th ICS left midclavicular line.',
+  },
+  {
+    prompt: 'A patient on IV furosemide shows flattened T waves and prominent U waves. Which electrolyte should you check first?',
+    options: [
+      'Serum Potassium (K+)',
+      'Serum Sodium (Na+)',
+      'Serum Magnesium only',
+      'Total Bilirubin',
+    ],
+    correctIndex: 0,
+    explanation: 'Loop diuretics deplete potassium; hypokalemia produces U waves and ventricular dysrhythmia risk.',
+  },
+  {
+    prompt: 'Before giving digoxin, an adult patient’s 60-second apical pulse is 52 bpm. What is the priority nursing action?',
+    options: [
+      'Hold digoxin and notify the provider',
+      'Give half the prescribed tablet now',
+      'Re-check blood pressure and administer',
+      'Instruct the patient to jog in place',
+    ],
+    correctIndex: 0,
+    explanation: 'Hold digoxin when the adult apical heart rate is under 60 bpm to avoid bradycardia and toxicity.',
+  },
+  {
+    prompt: 'During elbow flexion, the biceps brachii and triceps brachii function respectively as:',
+    options: [
+      'Agonist (prime mover) and Antagonist',
+      'Both ligaments stabilizing the radius',
+      'Synergist tendon and smooth muscle',
+      'Sympathetic and parasympathetic nerves',
+    ],
+    correctIndex: 0,
+    explanation: 'Skeletal muscles pull in opposing pairs: biceps contracts (agonist) while triceps relaxes (antagonist).',
+  },
+  {
+    prompt: 'Which microscopic kidney structure directly filters blood plasma across Bowman capsule?',
+    options: [
+      'Glomerulus',
+      'Collecting duct',
+      'Ureteral sphincter',
+      'Loop of Henle ascending limb',
+    ],
+    correctIndex: 0,
+    explanation: 'High-pressure capillaries in the glomerulus drive ultrafiltration into Bowman space.',
+  },
+];
+
 export function LiveDuelsPanel({
   uid,
   studentName,
@@ -106,6 +174,7 @@ export function LiveDuelsPanel({
   onLogStudyActivity,
 }: LiveDuelsPanelProps) {
   const [mode, setMode] = useState<SharedChallengeMode>('duel_quiz');
+  const [starterDeckPreset, setStarterDeckPreset] = useState<'ai_code' | 'nursing_med'>('ai_code');
   const [roomTitle, setRoomTitle] = useState('AI & Python 5-Question Speed Duel');
   const [courseCode, setCourseCode] = useState(courses[0]?.code || 'AIL1001');
   const [sourceQuizId, setSourceQuizId] = useState('');
@@ -119,6 +188,17 @@ export function LiveDuelsPanel({
   const [myRooms, setMyRooms] = useState<SharedChallenge[]>([]);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Study Buddies roster state
+  const [buddies, setBuddies] = useState<StudyBuddyContact[]>([]);
+  const [loadingBuddies, setLoadingBuddies] = useState(false);
+  const [addBuddyOpen, setAddBuddyOpen] = useState(false);
+  const [buddyName, setBuddyName] = useState('');
+  const [buddyHandle, setBuddyHandle] = useState('');
+  const [buddyFocus, setBuddyFocus] = useState(courses[0]?.code || 'NURS-201');
+  const [savingBuddy, setSavingBuddy] = useState(false);
+  const [invitingBuddyId, setInvitingBuddyId] = useState<string | null>(null);
+  const [inviteStatusMessage, setInviteStatusMessage] = useState<string | null>(null);
 
   // Duel gameplay inside active room
   const [playingDuel, setPlayingDuel] = useState(false);
@@ -145,6 +225,11 @@ export function LiveDuelsPanel({
     listMySharedChallenges(uid)
       .then(setMyRooms)
       .catch(() => {});
+    setLoadingBuddies(true);
+    loadStudyBuddies(uid)
+      .then(setBuddies)
+      .catch(() => {})
+      .finally(() => setLoadingBuddies(false));
   }, [uid]);
 
   useEffect(() => {
@@ -205,7 +290,9 @@ export function LiveDuelsPanel({
       }
     }
     if (questions.length === 0) {
-      questions.push(...DEFAULT_DUEL_QUESTIONS);
+      questions.push(
+        ...(starterDeckPreset === 'nursing_med' ? NURSING_DUEL_QUESTIONS : DEFAULT_DUEL_QUESTIONS),
+      );
     }
 
     const cards: SharedChallengeCard[] = selectedSet
@@ -261,7 +348,8 @@ export function LiveDuelsPanel({
         if (match) raw = match[1];
       }
     }
-    setActiveRoomId(raw.toUpperCase());
+    const normalized = /^[a-z0-9-]+$/i.test(raw) ? raw.toUpperCase() : raw;
+    setActiveRoomId(normalized);
   };
 
   const copyShareLink = async (roomId: string) => {
@@ -272,6 +360,79 @@ export function LiveDuelsPanel({
       window.setTimeout(() => setCopiedId(null), 2400);
     } catch {
       // Ignore clipboard denials
+    }
+  };
+
+  const handleAddStudyBuddy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uid || !buddyName.trim()) return;
+    setSavingBuddy(true);
+    setRoomError(null);
+    try {
+      await createStudyBuddyDoc(uid, {
+        buddyName: buddyName.trim(),
+        buddyHandle: buddyHandle.trim(),
+        courseFocus: buddyFocus.trim() || 'GENERAL',
+      });
+      const updated = await loadStudyBuddies(uid);
+      setBuddies(updated);
+      setBuddyName('');
+      setBuddyHandle('');
+      setAddBuddyOpen(false);
+      onLogStudyActivity('tutor', `Added Study Buddy: ${buddyName.trim()}`, 10);
+    } catch (err) {
+      setRoomError(err instanceof Error ? err.message : 'Could not save study buddy.');
+    } finally {
+      setSavingBuddy(false);
+    }
+  };
+
+  const handleInviteBuddyToDuel = async (buddy: StudyBuddyContact) => {
+    if (!uid) return;
+    setInvitingBuddyId(buddy.id);
+    setRoomError(null);
+    try {
+      let targetRoomId = activeRoomId;
+      if (!targetRoomId) {
+        const { questions, cards } = buildQuestionsAndCards();
+        targetRoomId = await createSharedChallengeDoc(uid, studentName || 'StudyTrack Student', {
+          title:
+            roomTitle.trim() ||
+            `Study Buddy Duel vs ${buddy.buddyName} (${buddy.courseFocus})`,
+          courseCode: buddy.courseFocus || courseCode || 'GENERAL',
+          mode: 'duel_quiz',
+          questions,
+          cards,
+        });
+        setActiveRoomId(targetRoomId);
+        setJoinCodeInput(targetRoomId);
+        const refreshed = await listMySharedChallenges(uid).catch(() => []);
+        if (refreshed.length > 0) setMyRooms(refreshed);
+      }
+
+      await copyShareLink(targetRoomId);
+      await incrementStudyBuddyInviteDoc(uid, buddy.id, targetRoomId);
+      const updatedBuddies = await loadStudyBuddies(uid);
+      setBuddies(updatedBuddies);
+      setInviteStatusMessage(
+        `Invite link for room ${targetRoomId} copied! Share it with ${buddy.buddyName}${buddy.buddyHandle ? ` (${buddy.buddyHandle})` : ''} to start the head-to-head race.`,
+      );
+      window.setTimeout(() => setInviteStatusMessage(null), 6000);
+      onLogStudyActivity('tutor', `Invited Study Buddy ${buddy.buddyName} to Duel ${targetRoomId}`, 15);
+    } catch (err) {
+      setRoomError(err instanceof Error ? err.message : 'Could not send study buddy invite.');
+    } finally {
+      setInvitingBuddyId(null);
+    }
+  };
+
+  const handleDeleteStudyBuddy = async (buddyId: string) => {
+    if (!uid) return;
+    try {
+      await deleteStudyBuddyDoc(uid, buddyId);
+      setBuddies((prev) => prev.filter((b) => b.id !== buddyId));
+    } catch (err) {
+      setRoomError(err instanceof Error ? err.message : 'Could not remove study buddy.');
     }
   };
 
@@ -343,6 +504,141 @@ export function LiveDuelsPanel({
 
   return (
     <div className="space-y-6">
+      {/* Study Buddy Arena Header + Roster */}
+      <section
+        aria-label="Study Buddies Roster"
+        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Users className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
+              Study Buddy Live Arena — Invite Friends &amp; Compete
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              Save regular study partners, send instant 1-click duel invite links for shared study sessions, and race head-to-head on quizzes &amp; flashcards.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAddBuddyOpen((v) => !v)}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+          >
+            <UserPlus className="w-4 h-4" />
+            {addBuddyOpen ? 'Close Form' : 'Add Study Buddy'}
+          </button>
+        </div>
+
+        {addBuddyOpen && (
+          <form
+            onSubmit={(e) => void handleAddStudyBuddy(e)}
+            className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 p-3.5 rounded-xl border border-cyan-500/35 bg-slate-50 dark:bg-slate-950"
+          >
+            <input
+              type="text"
+              required
+              value={buddyName}
+              onChange={(e) => setBuddyName(e.target.value)}
+              placeholder="Friend's name (e.g. Jordan Lee)"
+              aria-label="Study buddy name"
+              className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-900 dark:text-slate-100"
+            />
+            <input
+              type="text"
+              value={buddyHandle}
+              onChange={(e) => setBuddyHandle(e.target.value)}
+              placeholder="Handle or email (optional)"
+              aria-label="Study buddy handle or email"
+              className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-900 dark:text-slate-100"
+            />
+            <input
+              type="text"
+              value={buddyFocus}
+              onChange={(e) => setBuddyFocus(e.target.value)}
+              placeholder="Course / track (e.g. NURS-201)"
+              aria-label="Study buddy course focus"
+              className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-900 dark:text-slate-100"
+            />
+            <button
+              type="submit"
+              disabled={savingBuddy || !buddyName.trim()}
+              className="min-h-[40px] rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              {savingBuddy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              Save Buddy
+            </button>
+          </form>
+        )}
+
+        {inviteStatusMessage && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/35 px-3.5 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200 flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{inviteStatusMessage}</span>
+          </div>
+        )}
+
+        {loadingBuddies ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Loading your study buddies...
+          </p>
+        ) : buddies.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            No saved study buddies yet. Add a classmate or lab partner above to send 1-click duel invites.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            {buddies.map((buddy) => (
+              <div
+                key={buddy.id}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/75 p-3 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {buddy.buddyName}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {buddy.courseFocus}
+                    {buddy.buddyHandle ? ` · ${buddy.buddyHandle}` : ''}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                    {buddy.invitesSent} invites sent
+                    {buddy.lastDuelRoomId ? ` · Last room: ${buddy.lastDuelRoomId}` : ''}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={invitingBuddyId === buddy.id}
+                    onClick={() => void handleInviteBuddyToDuel(buddy)}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                  >
+                    {invitingBuddyId === buddy.id ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Send className="w-3 h-3" />
+                    )}
+                    Invite to Duel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteStudyBuddy(buddy.id)}
+                    aria-label={`Remove study buddy ${buddy.buddyName}`}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Create or Join Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <form
@@ -402,6 +698,7 @@ export function LiveDuelsPanel({
               className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs text-slate-900 dark:text-slate-100"
             >
               <option value="GENERAL">GENERAL</option>
+              <option value="NURS-201">NURS-201</option>
               {courses.map((c) => (
                 <option key={c.id} value={c.code}>
                   {c.code}
@@ -410,6 +707,41 @@ export function LiveDuelsPanel({
             </select>
           </div>
 
+          {!sourceQuizId && !sourceSetId && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStarterDeckPreset('ai_code');
+                  setRoomTitle('AI & Python 5-Question Speed Duel');
+                }}
+                className={`min-h-[36px] rounded-xl text-xs font-semibold border transition-colors ${
+                  starterDeckPreset === 'ai_code'
+                    ? 'border-cyan-500 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200'
+                    : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                AI &amp; Code Starter Deck
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStarterDeckPreset('nursing_med');
+                  setCourseCode('NURS-201');
+                  setRoomTitle('NCLEX Cardiac & Anatomy Speed Duel');
+                }}
+                className={`min-h-[36px] rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  starterDeckPreset === 'nursing_med'
+                    ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+                    : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Stethoscope className="w-3.5 h-3.5" />
+                Nursing &amp; Anatomy Deck
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select
               aria-label="Pull questions from existing quiz"
@@ -417,7 +749,9 @@ export function LiveDuelsPanel({
               onChange={(e) => setSourceQuizId(e.target.value)}
               className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs text-slate-900 dark:text-slate-100"
             >
-              <option value="">Default Curated AI/Code Questions</option>
+              <option value="">
+                Starter Pack ({starterDeckPreset === 'nursing_med' ? 'Nursing & Anatomy' : 'AI & Code'})
+              </option>
               {quizzes.map((q) => (
                 <option key={q.id} value={q.id}>
                   Quiz: {q.title}

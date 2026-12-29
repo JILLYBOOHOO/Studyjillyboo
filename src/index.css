@@ -3,31 +3,36 @@
 
 @theme {
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-serif-editorial: "Fraunces", "Merriweather", Georgia, serif;
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
-  --theme-neon-1: #22d3ee;
-  --theme-neon-2: #a855f7;
-  --theme-neon-1-rgb: 34, 211, 238;
-  --theme-neon-2-rgb: 168, 85, 247;
-  --theme-glass-blur: 16px;
-  --theme-glass-opacity: 0.76;
-  --theme-solid-bg: #050814;
+  --theme-neon-1: #b45309;
+  --theme-neon-2: #d4af37;
+  --theme-neon-1-rgb: 180, 83, 9;
+  --theme-neon-2-rgb: 212, 175, 55;
+  --theme-glass-blur: 14px;
+  --theme-glass-opacity: 0.9;
+  --theme-solid-bg: #faf7f0;
 }
 
 @layer base {
   body {
     font-family: var(--font-sans);
     background-color: transparent;
-    color: #0f172a;
+    color: #1c1917;
     overflow-x: hidden;
   }
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
   }
+}
+
+.font-editorial {
+  font-family: var(--font-serif-editorial);
 }
 
 .tabular-nums {
@@ -571,6 +576,84 @@ html[data-gold-accents="on"] .neon-gold-border {
 
 html.dark .gold-text {
   color: #fbbf24;
+}
+
+/* Warm Ivory & Champagne Gold Editorial Surfaces */
+.ivory-card {
+  background: linear-gradient(180deg, #fffdf9 0%, #f9f5eb 100%);
+  border: 1px solid #e5dcc6;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 6px 18px -12px rgba(92, 70, 28, 0.22);
+}
+
+html.dark .ivory-card {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(9, 14, 28, 0.95) 100%);
+  border-color: rgba(217, 179, 86, 0.24);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 10px 26px -14px rgba(2, 6, 23, 0.75);
+}
+
+.ivory-hero-card {
+  background:
+    radial-gradient(circle at 82% 18%, rgba(244, 219, 166, 0.34), transparent 52%),
+    radial-gradient(circle at 18% 25%, rgba(226, 213, 243, 0.32), transparent 58%),
+    linear-gradient(135deg, #fbf7ee 0%, #f4ede2 52%, #f8f2e4 100%);
+  border: 1px solid #dfd2b5;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.92) inset,
+    0 14px 32px -18px rgba(108, 81, 30, 0.26);
+}
+
+html.dark .ivory-hero-card {
+  background:
+    radial-gradient(circle at 82% 18%, rgba(212, 175, 55, 0.14), transparent 52%),
+    radial-gradient(circle at 18% 25%, rgba(139, 92, 246, 0.12), transparent 58%),
+    linear-gradient(135deg, rgba(15, 23, 42, 0.96) 0%, rgba(20, 26, 46, 0.96) 100%);
+  border-color: rgba(212, 175, 55, 0.32);
+  box-shadow: 0 14px 32px -18px rgba(2, 6, 23, 0.85);
+}
+
+.ivory-marble-card {
+  background:
+    radial-gradient(ellipse at 25% 20%, rgba(255, 255, 255, 0.9), transparent 55%),
+    radial-gradient(ellipse at 85% 80%, rgba(226, 214, 189, 0.42), transparent 58%),
+    linear-gradient(145deg, #fcfaf5 0%, #f3ecdd 100%);
+  border: 1px solid #dfd3b8;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 8px 20px -14px rgba(92, 70, 28, 0.22);
+}
+
+html.dark .ivory-marble-card {
+  background: linear-gradient(145deg, rgba(19, 26, 44, 0.94) 0%, rgba(13, 18, 32, 0.96) 100%);
+  border-color: rgba(212, 175, 55, 0.25);
+}
+
+.gold-metallic-btn {
+  background: linear-gradient(180deg, #e2bb58 0%, #c89627 54%, #ab7918 100%);
+  color: #1c1406;
+  border: 1px solid #e7ca7a;
+  box-shadow:
+    0 1px 0 rgba(255, 248, 220, 0.65) inset,
+    0 6px 16px -6px rgba(176, 121, 21, 0.55);
+}
+
+.gold-metallic-btn:hover {
+  filter: brightness(1.04);
+}
+
+.ivory-header-surface {
+  background-color: rgba(251, 249, 243, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-color: #e7dec8;
+}
+
+html.dark .ivory-header-surface {
+  background-color: rgba(9, 14, 28, 0.9);
+  border-color: rgba(51, 65, 85, 0.65);
 }
 
 /* Custom Sci-Fi Cursor (Fine pointer desktop only; preserves text I-beam inside inputs) */

@@ -64,7 +64,99 @@ interface ConnectionRuntimeEntry {
   phase: number;
 }
 
-function buildCompositePartMesh(part: DigitalTwinPart): {
+interface AnatomyTextureSet {
+  muscleBump: THREE.CanvasTexture;
+  boneBump: THREE.CanvasTexture;
+  cortexBump: THREE.CanvasTexture;
+  cardiacBump: THREE.CanvasTexture;
+}
+
+function createAnatomicalTextureSet(): AnatomyTextureSet {
+  const buildCanvasTex = (
+    draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  ): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) draw(ctx, 256, 256);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  // Parallel skeletal muscle fascicle striations
+  const muscleBump = buildCanvasTex((ctx, w, h) => {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 6) {
+      const shade = 100 + Math.round(Math.sin(y * 0.45) * 45 + (y % 12 === 0 ? 35 : -20));
+      ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+      ctx.fillRect(0, y, w, 3);
+    }
+    ctx.strokeStyle = 'rgba(220,220,220,0.22)';
+    for (let x = 0; x < w; x += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 12, h);
+      ctx.stroke();
+    }
+  });
+
+  // Compact & cortical bone porous trabecular grain
+  const boneBump = buildCanvasTex((ctx, w, h) => {
+    ctx.fillStyle = '#b4b4b4';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 420; i += 1) {
+      const x = (i * 53) % w;
+      const y = (i * 97) % h;
+      const r = 1 + (i % 3);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(130,130,130,0.35)' : 'rgba(240,240,240,0.3)';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  // Folded cerebral cortex gyri/sulci pattern
+  const cortexBump = buildCanvasTex((ctx, w, h) => {
+    ctx.fillStyle = '#9a9a9a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 28; i += 1) {
+      const y0 = ((i * 29) % (h - 24)) + 12;
+      ctx.strokeStyle = i % 2 === 0 ? '#404040' : '#dadada';
+      ctx.lineWidth = i % 2 === 0 ? 5 : 9;
+      ctx.beginPath();
+      ctx.moveTo(0, y0);
+      ctx.bezierCurveTo(w * 0.3, y0 + 22 * Math.sin(i), w * 0.7, y0 - 22 * Math.cos(i), w, y0);
+      ctx.stroke();
+    }
+  });
+
+  // Helical myocardial fiber weave + fine coronary branching
+  const cardiacBump = buildCanvasTex((ctx, w, h) => {
+    ctx.fillStyle = '#8e8e8e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(210,210,210,0.3)';
+    ctx.lineWidth = 2;
+    for (let i = -w; i < w * 2; i += 14) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 80, h);
+      ctx.stroke();
+    }
+  });
+
+  return { muscleBump, boneBump, cortexBump, cardiacBump };
+}
+
+function buildCompositePartMesh(
+  part: DigitalTwinPart,
+  textures?: AnatomyTextureSet,
+): {
   group: THREE.Group;
   shellMaterials: THREE.MeshStandardMaterial[];
   coreMaterials: THREE.MeshStandardMaterial[];
@@ -79,36 +171,58 @@ function buildCompositePartMesh(part: DigitalTwinPart): {
   const primaryColor = new THREE.Color(part.colorHex || '#0ea5e9');
   const accentColor = new THREE.Color(part.accentHex || '#eab308');
 
+  const isBoneShape =
+    part.shape === 'cranium_skull' ||
+    part.shape === 'ribcage_thorax' ||
+    part.shape === 'spine_vertebrae' ||
+    part.shape === 'pelvis_bone' ||
+    part.shape === 'long_bone_femur';
+  const isMuscleShape = part.shape === 'muscle_striated' || part.shape === 'muscle_bundle';
+  const isBrainShape = part.shape === 'brain_cortex';
+  const isHeartShape = part.shape === 'heart_chamber' || part.shape === 'aorta_arch';
+
+  const bumpMap = isBoneShape
+    ? textures?.boneBump
+    : isMuscleShape
+      ? textures?.muscleBump
+      : isBrainShape
+        ? textures?.cortexBump
+        : isHeartShape
+          ? textures?.cardiacBump
+          : undefined;
+
   const shellMat = new THREE.MeshStandardMaterial({
     color: primaryColor,
-    roughness: 0.34,
-    metalness: 0.22,
+    roughness: isBoneShape ? 0.56 : isMuscleShape ? 0.42 : 0.34,
+    metalness: isBoneShape ? 0.04 : isMuscleShape || isBrainShape || isHeartShape ? 0.08 : 0.22,
+    bumpMap: bumpMap || null,
+    bumpScale: isBrainShape ? 0.045 : isMuscleShape ? 0.032 : isBoneShape ? 0.018 : 0.02,
     transparent: true,
     opacity: 0.96,
   });
 
   const trimMat = new THREE.MeshStandardMaterial({
     color: accentColor,
-    roughness: 0.24,
-    metalness: 0.78,
+    roughness: isBoneShape || isMuscleShape ? 0.38 : 0.24,
+    metalness: isBoneShape || isMuscleShape ? 0.12 : 0.72,
     transparent: true,
     opacity: 1,
   });
 
   const coreMat = new THREE.MeshStandardMaterial({
-    color: primaryColor.clone().lerp(new THREE.Color('#ffffff'), 0.35),
+    color: primaryColor.clone().lerp(new THREE.Color('#ffffff'), 0.32),
     emissive: primaryColor,
-    emissiveIntensity: 0.35,
-    roughness: 0.2,
-    metalness: 0.3,
+    emissiveIntensity: 0.28,
+    roughness: 0.28,
+    metalness: 0.18,
     transparent: true,
     opacity: 1,
   });
 
   const darkMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.55,
-    metalness: 0.45,
+    color: isMuscleShape ? 0xe2e8f0 : 0x1e293b,
+    roughness: 0.5,
+    metalness: isMuscleShape ? 0.08 : 0.42,
     transparent: true,
     opacity: 1,
   });
@@ -136,11 +250,11 @@ function buildCompositePartMesh(part: DigitalTwinPart): {
     group.add(m);
 
     if (withHoloContour) {
-      const edgesGeo = new THREE.EdgesGeometry(geo, 22);
+      const edgesGeo = new THREE.EdgesGeometry(geo, 24);
       const edgeMat = new THREE.LineBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.75,
+        opacity: 0.72,
       });
       const edges = new THREE.LineSegments(edgesGeo, edgeMat);
       edges.visible = false;
@@ -152,13 +266,185 @@ function buildCompositePartMesh(part: DigitalTwinPart): {
   };
 
   switch (part.shape) {
+    case 'heart_chamber': {
+      // Sculpted LatheGeometry conical ventricular chamber + coronary arteries
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 14; i += 1) {
+        const t = i / 14; // 0 = apex, 1 = AV base
+        const r = t < 0.15 ? t * 1.45 : Math.sin(Math.pow(t, 0.72) * Math.PI * 0.85) * 0.48;
+        pts.push(new THREE.Vector2(Math.max(0.02, r), -0.58 + t * 1.12));
+      }
+      addMesh(new THREE.LatheGeometry(pts, 28), shellMat, [0, 0, 0], [0, 0, -0.14], [1.05, 1.0, 0.86], true);
+      // Coronary sulcus ring & LAD epicardial branch
+      addMesh(new THREE.TorusGeometry(0.42, 0.036, 10, 28), trimMat, [0.02, 0.36, 0], [Math.PI / 2, -0.15, 0]);
+      const ladCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.06, 0.38, 0.38),
+        new THREE.Vector3(0.14, 0.12, 0.44),
+        new THREE.Vector3(0.08, -0.18, 0.33),
+        new THREE.Vector3(0.02, -0.45, 0.14),
+      ]);
+      addMesh(new THREE.TubeGeometry(ladCurve, 20, 0.028, 8, false), trimMat);
+      addMesh(new THREE.SphereGeometry(0.18, 16, 16), coreMat, [0, 0.08, 0]);
+      break;
+    }
+    case 'aorta_arch': {
+      // True curved aortic arch / tracheal bronchial bifurcation conduit
+      const archCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.18, -0.42, 0.08),
+        new THREE.Vector3(-0.08, 0.12, 0.12),
+        new THREE.Vector3(0.12, 0.42, 0.0),
+        new THREE.Vector3(0.32, 0.18, -0.22),
+        new THREE.Vector3(0.26, -0.36, -0.28),
+      ]);
+      addMesh(new THREE.TubeGeometry(archCurve, 32, 0.17, 16, false), shellMat, undefined, undefined, undefined, true);
+      // 3 superior arterial trunks (brachiocephalic, left carotid, left subclavian)
+      [-0.08, 0.08, 0.22].forEach((bx, bIdx) => {
+        addMesh(
+          new THREE.CylinderGeometry(0.055, 0.065, 0.32, 12),
+          trimMat,
+          [bx, 0.52 - bIdx * 0.04, 0.04 - bIdx * 0.05],
+          [0, 0, -0.12 * (bIdx - 1)],
+        );
+      });
+      addMesh(new THREE.TorusGeometry(0.21, 0.032, 10, 24), coreMat, [-0.18, -0.42, 0.08], [Math.PI / 2, 0, 0]);
+      break;
+    }
+    case 'cranium_skull': {
+      // Cranial vault + brow ridge + bilateral orbits + hinged mandible
+      addMesh(new THREE.SphereGeometry(0.56, 28, 22), shellMat, [0, 0.14, -0.05], undefined, [0.92, 1.02, 1.08], true);
+      addMesh(new THREE.BoxGeometry(0.68, 0.32, 0.44), shellMat, [0, -0.24, 0.18]);
+      // Eye orbits
+      [-0.2, 0.2].forEach((ex) => {
+        addMesh(new THREE.TorusGeometry(0.13, 0.035, 10, 20), trimMat, [ex, 0.02, 0.46]);
+        addMesh(new THREE.SphereGeometry(0.09, 12, 12), darkMat, [ex, 0.02, 0.42]);
+      });
+      // Mandible jaw U-arc
+      addMesh(new THREE.TorusGeometry(0.32, 0.075, 10, 20, Math.PI * 1.05), shellMat, [0, -0.44, 0.2], [Math.PI * 0.46, 0, Math.PI]);
+      break;
+    }
+    case 'ribcage_thorax': {
+      // Manubrium + body sternum + 6 visible bilateral curved rib pairs
+      addMesh(new THREE.BoxGeometry(0.22, 0.88, 0.08), trimMat, [0, 0.05, 0.56], undefined, undefined, true);
+      addMesh(new THREE.ConeGeometry(0.08, 0.18, 8), coreMat, [0, -0.45, 0.56], [Math.PI, 0, 0]);
+      for (let r = 0; r < 6; r += 1) {
+        const ry = 0.42 - r * 0.17;
+        const radX = 0.52 + Math.sin((r / 5) * Math.PI) * 0.24;
+        const radZ = 0.44 + Math.sin((r / 5) * Math.PI) * 0.14;
+        for (const side of [-1, 1]) {
+          const ribCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(side * 0.11, ry + 0.06, -0.48),
+            new THREE.Vector3(side * radX, ry + 0.02, 0.0),
+            new THREE.Vector3(side * 0.12, ry - 0.06, radZ),
+          ]);
+          addMesh(new THREE.TubeGeometry(ribCurve, 16, 0.036, 8, false), shellMat);
+        }
+      }
+      break;
+    }
+    case 'spine_vertebrae': {
+      // 7 articulated vertebral bodies + intervertebral discs + spinous processes
+      for (let v = 0; v < 7; v += 1) {
+        const vy = 0.54 - v * 0.18;
+        const sCurveZ = Math.sin((v / 6) * Math.PI * 1.4) * 0.06;
+        addMesh(new THREE.CylinderGeometry(0.22 + v * 0.014, 0.23 + v * 0.014, 0.11, 16), shellMat, [0, vy, sCurveZ], undefined, undefined, v === 3);
+        if (v < 6) {
+          addMesh(new THREE.CylinderGeometry(0.21 + v * 0.012, 0.21 + v * 0.012, 0.045, 16), trimMat, [0, vy - 0.09, sCurveZ]);
+        }
+        // Posterior spinous process + transverse wings
+        addMesh(new THREE.BoxGeometry(0.08, 0.07, 0.24), shellMat, [0, vy - 0.02, sCurveZ - 0.24], [-0.25, 0, 0]);
+        addMesh(new THREE.BoxGeometry(0.56, 0.055, 0.07), coreMat, [0, vy, sCurveZ - 0.14]);
+      }
+      break;
+    }
+    case 'pelvis_bone': {
+      // Bilateral flared iliac crests + sacral core + pubic arch
+      addMesh(new THREE.BoxGeometry(0.34, 0.42, 0.22), trimMat, [0, 0.08, -0.22], [0.22, 0, 0], undefined, true);
+      for (const side of [-1, 1]) {
+        addMesh(new THREE.CylinderGeometry(0.42, 0.24, 0.48, 16), shellMat, [side * 0.46, 0.12, -0.02], [0.25, 0, side * -0.45], [0.38, 1, 1.15]);
+        addMesh(new THREE.TorusGeometry(0.18, 0.05, 10, 20), trimMat, [side * 0.34, -0.26, 0.16], [0.4, side * 0.3, 0]);
+        addMesh(new THREE.SphereGeometry(0.14, 14, 14), coreMat, [side * 0.48, -0.18, 0.04]);
+      }
+      break;
+    }
+    case 'long_bone_femur': {
+      // Anatomical femur: medial hip ball head + angled neck + shaft + distal knee condyles
+      addMesh(new THREE.CylinderGeometry(0.14, 0.15, 0.96, 20), shellMat, [0, -0.04, 0], undefined, undefined, true);
+      addMesh(new THREE.CylinderGeometry(0.11, 0.13, 0.34, 14), shellMat, [-0.14, 0.48, 0], [0, 0, 0.85]);
+      addMesh(new THREE.SphereGeometry(0.17, 18, 16), coreMat, [-0.28, 0.62, 0]);
+      addMesh(new THREE.SphereGeometry(0.13, 14, 12), trimMat, [0.12, 0.44, -0.04]);
+      // Distal bicondylar knee knuckles
+      addMesh(new THREE.SphereGeometry(0.17, 16, 14), shellMat, [-0.11, -0.54, 0.04]);
+      addMesh(new THREE.SphereGeometry(0.17, 16, 14), shellMat, [0.11, -0.54, 0.04]);
+      break;
+    }
+    case 'lung_lobe': {
+      // Tapered curved conical pulmonary lobe + fissure band + bronchial hilum
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 14; i += 1) {
+        const t = i / 14;
+        const r = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.92) * 0.46;
+        pts.push(new THREE.Vector2(Math.max(0.03, r), -0.56 + t * 1.12));
+      }
+      addMesh(new THREE.LatheGeometry(pts, 26), shellMat, [0, 0, 0], undefined, [0.92, 1.08, 1.1], true);
+      addMesh(new THREE.TorusGeometry(0.39, 0.028, 8, 28), trimMat, [0, -0.04, 0], [Math.PI / 2 + 0.35, 0, 0]);
+      addMesh(new THREE.CylinderGeometry(0.11, 0.14, 0.3, 14), coreMat, [0, 0.18, -0.2], [Math.PI / 2, 0, 0.35]);
+      break;
+    }
+    case 'brain_cortex': {
+      // Folded gyri cerebral hemisphere + temporal lobe bulge + deep white-matter core
+      addMesh(new THREE.SphereGeometry(0.46, 32, 24), shellMat, [0, 0.06, 0], undefined, [0.84, 0.98, 1.24], true);
+      addMesh(new THREE.SphereGeometry(0.28, 24, 18), shellMat, [0.06, -0.18, 0.08], undefined, [0.76, 0.68, 1.12]);
+      addMesh(new THREE.SphereGeometry(0.22, 16, 14), coreMat, [0, -0.02, 0]);
+      break;
+    }
+    case 'digestive_organ': {
+      // Asymmetric hepatic right + left lobes + inferior gallbladder sac
+      addMesh(new THREE.SphereGeometry(0.48, 26, 20), shellMat, [-0.14, 0.04, 0], [0, 0, -0.25], [1.22, 0.86, 0.88], true);
+      addMesh(new THREE.SphereGeometry(0.32, 20, 16), shellMat, [0.34, 0.12, 0.06], [0, 0, 0.35], [1.0, 0.68, 0.78]);
+      addMesh(new THREE.CapsuleGeometry(0.11, 0.18, 8, 14), trimMat, [-0.08, -0.32, 0.24], [0.4, 0, -0.3]);
+      break;
+    }
+    case 'kidney_bean': {
+      // True curved bean silhouette via curved TubeGeometry + renal artery/vein/ureter hilum
+      const beanCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.14, 0.42, 0),
+        new THREE.Vector3(-0.14, 0.24, 0),
+        new THREE.Vector3(-0.18, 0, 0),
+        new THREE.Vector3(-0.14, -0.24, 0),
+        new THREE.Vector3(0.14, -0.42, 0),
+      ]);
+      addMesh(new THREE.TubeGeometry(beanCurve, 26, 0.25, 18, false), shellMat, undefined, undefined, [1.0, 1.0, 0.78], true);
+      addMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.34, 12), trimMat, [0.22, 0.04, 0], [0, 0, Math.PI / 2]);
+      addMesh(new THREE.CylinderGeometry(0.04, 0.05, 0.46, 12), coreMat, [0.2, -0.34, 0], [0, 0, -0.22]);
+      break;
+    }
+    case 'muscle_striated': {
+      // Fusiform striated muscle belly via LatheGeometry + white fibrous tendon ends
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 14; i += 1) {
+        const t = i / 14;
+        const r = Math.sin(t * Math.PI) * 0.36 + 0.07;
+        pts.push(new THREE.Vector2(r, -0.58 + t * 1.16));
+      }
+      addMesh(new THREE.LatheGeometry(pts, 24), shellMat, [0, 0, 0], undefined, [1.05, 1.0, 0.88], true);
+      addMesh(new THREE.LatheGeometry(pts, 20), shellMat, [0.16, 0.04, 0.06], [0, 0, -0.06], [0.65, 0.92, 0.7]);
+      addMesh(new THREE.CylinderGeometry(0.09, 0.17, 0.22, 16), darkMat, [0, 0.62, 0]);
+      addMesh(new THREE.CylinderGeometry(0.17, 0.08, 0.22, 16), darkMat, [0, -0.62, 0]);
+      break;
+    }
     case 'organ_chamber': {
       // Sculpted asymmetrical organic chamber/lobe with superior vessel collars & inner core
-      addMesh(new THREE.SphereGeometry(0.46, 26, 20), shellMat, [0, -0.04, 0], [0, 0, -0.18], [1.0, 1.24, 0.88], true);
-      addMesh(new THREE.SphereGeometry(0.32, 22, 18), shellMat, [-0.26, 0.34, 0.08], [0, 0, 0.25], [1.05, 0.95, 0.92]);
-      addMesh(new THREE.CylinderGeometry(0.14, 0.17, 0.38, 18), trimMat, [0.14, 0.56, -0.04], [0.12, 0, -0.2]);
-      addMesh(new THREE.TorusGeometry(0.155, 0.032, 10, 24), coreMat, [0.17, 0.74, -0.02], [Math.PI / 2, -0.2, 0]);
-      addMesh(new THREE.SphereGeometry(0.2, 16, 16), coreMat, [0, 0.02, 0]);
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 12; i += 1) {
+        const t = i / 12;
+        const r = Math.sin(Math.pow(t, 0.78) * Math.PI) * 0.44 + 0.06;
+        pts.push(new THREE.Vector2(r, -0.5 + t * 1.0));
+      }
+      addMesh(new THREE.LatheGeometry(pts, 24), shellMat, [0, -0.04, 0], [0, 0, -0.18], [1.0, 1.15, 0.88], true);
+      addMesh(new THREE.SphereGeometry(0.28, 22, 18), shellMat, [-0.24, 0.32, 0.08], [0, 0, 0.25], [1.05, 0.95, 0.92]);
+      addMesh(new THREE.CylinderGeometry(0.13, 0.16, 0.36, 18), trimMat, [0.14, 0.54, -0.04], [0.12, 0, -0.2]);
+      addMesh(new THREE.TorusGeometry(0.145, 0.03, 10, 24), coreMat, [0.17, 0.7, -0.02], [Math.PI / 2, -0.2, 0]);
+      addMesh(new THREE.SphereGeometry(0.18, 16, 16), coreMat, [0, 0.02, 0]);
       break;
     }
     case 'muscle_bundle': {
@@ -299,8 +585,11 @@ export function Explodable3DTwinViewer({
   const [selectedPartId, setSelectedPartId] = useState<string>(blueprint.parts[0]?.id || '');
   const selectedPartIdRef = useRef<string>(blueprint.parts[0]?.id || '');
 
-  const [renderStyle, setRenderStyle] = useState<RenderStyle>('hologram');
-  const renderStyleRef = useRef<RenderStyle>('hologram');
+  const isAnatomyTwin = /anatomy|medical|nursing|cardio|osteo|myology|neuro|pulmonary|visceral|heart|skeleton|muscle|brain|lung|renal|kidney|organ/i.test(
+    `${blueprint.domainTag} ${blueprint.title}`,
+  );
+  const [renderStyle, setRenderStyle] = useState<RenderStyle>(isAnatomyTwin ? 'studio' : 'hologram');
+  const renderStyleRef = useRef<RenderStyle>(isAnatomyTwin ? 'studio' : 'hologram');
 
   const [focusedLayer, setFocusedLayer] = useState<string>('ALL');
   const focusedLayerRef = useRef<string>('ALL');
@@ -311,7 +600,10 @@ export function Explodable3DTwinViewer({
   const [autoOrbit, setAutoOrbit] = useState<boolean>(true);
   const autoOrbitRef = useRef<boolean>(true);
 
-  const [dockOpen, setDockOpen] = useState<boolean>(true);
+  const [dockOpen, setDockOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : false,
+  );
+  const [webglContextLost, setWebglContextLost] = useState<boolean>(false);
   const [exportingGlb, setExportingGlb] = useState<boolean>(false);
   const [speakingPartId, setSpeakingPartId] = useState<string | null>(null);
   const [tourActive, setTourActive] = useState<boolean>(false);
@@ -350,8 +642,14 @@ export function Explodable3DTwinViewer({
     selectedPartIdRef.current = selectedPartId;
   }, [selectedPartId]);
 
-  // Keep selectedPartId & layer filter valid whenever blueprint changes
+  // Keep selectedPartId, layer filter, and anatomy Studio PBR default valid whenever blueprint changes
   useEffect(() => {
+    const anatomyMode = /anatomy|medical|nursing|cardio|osteo|myology|neuro|pulmonary|visceral|heart|skeleton|muscle|brain|lung|renal|kidney|organ/i.test(
+      `${blueprint.domainTag} ${blueprint.title}`,
+    );
+    setRenderStyle(anatomyMode ? 'studio' : 'hologram');
+    renderStyleRef.current = anatomyMode ? 'studio' : 'hologram';
+
     if (!blueprint.parts.some((p) => p.id === selectedPartId)) {
       const firstId = blueprint.parts[0]?.id || '';
       setSelectedPartId(firstId);
@@ -545,13 +843,24 @@ export function Explodable3DTwinViewer({
     scene.add(twinRoot);
     twinRootRef.current = twinRoot;
 
+    const anatomyTextures = createAnatomicalTextureSet();
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglContextLost(true);
+    };
+    const onContextRestored = () => {
+      setWebglContextLost(false);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
     // Build all composite parts + explosion guide rails
     const partEntries = new Map<string, PartRuntimeEntry>();
     const clickableMeshes: THREE.Object3D[] = [];
 
     for (const part of blueprint.parts) {
       const { group, shellMaterials, coreMaterials, holoEdges, holoEdgeMaterials, selectionRing } =
-        buildCompositePartMesh(part);
+        buildCompositePartMesh(part, anatomyTextures);
       const basePos = new THREE.Vector3(part.position[0], part.position[1], part.position[2]);
       const explodedOffset = new THREE.Vector3(
         part.explodedOffset[0],
@@ -886,7 +1195,13 @@ export function Explodable3DTwinViewer({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
+      anatomyTextures.muscleBump.dispose();
+      anatomyTextures.boneBump.dispose();
+      anatomyTextures.cortexBump.dispose();
+      anatomyTextures.cardiacBump.dispose();
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh || (obj as THREE.Line).isLine) {
           const mesh = obj as THREE.Mesh;
@@ -1054,42 +1369,58 @@ export function Explodable3DTwinViewer({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         {/* Left/Center: Interactive Three.js Explodable Digital Twin Viewport */}
         <div className="xl:col-span-8 relative rounded-xl overflow-hidden border border-slate-800 bg-[#090f1e] min-h-[460px] lg:min-h-[540px] flex flex-col">
-          {/* Top-Left Minimal Solid Title Badge (No backdrop-blur over WebGL, no pulsating dots) */}
-          <div className="absolute top-3 left-3 z-10 max-w-[70%] pointer-events-none">
-            <div className="inline-flex flex-col gap-0.5 rounded-lg bg-slate-950/95 border border-cyan-500/40 px-3 py-2">
-              <div className="flex items-center gap-2">
+          {/* Non-Overlapping Responsive Header Bar (Mobile-safe flex layout) */}
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2.5 bg-slate-950/95 border-b border-slate-800">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
                 <Box className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
-                  {blueprint.domainTag} · {renderStyle === 'hologram' ? 'Holographic 3D' : '3D Digital Twin'}
+                <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-cyan-300 truncate">
+                  {blueprint.domainTag} ·{' '}
+                  {renderStyle === 'studio'
+                    ? 'Realistic PBR 3D'
+                    : renderStyle === 'hologram'
+                      ? 'Holographic 3D'
+                      : 'X-Ray 3D'}
                 </span>
               </div>
-              <p className="text-sm font-semibold text-white truncate">{blueprint.title}</p>
+              <p className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
+                {blueprint.title}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleToggleAudioTour()}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold border transition-colors ${
+                  tourActive
+                    ? 'bg-amber-500 border-amber-400 text-slate-950'
+                    : 'bg-slate-900 border-slate-700 text-slate-100 hover:border-cyan-400'
+                }`}
+              >
+                {tourActive ? (
+                  <VolumeX className="w-3 h-3" />
+                ) : (
+                  <Volume2 className="w-3 h-3 text-cyan-400" />
+                )}
+                {tourActive ? 'Stop Tour' : 'Audio Tour'}
+              </button>
+              <span className="rounded-md bg-slate-900 border border-slate-700/90 px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-cyan-300">
+                {blueprint.parts.length} parts · {explodePct}%
+              </span>
             </div>
           </div>
 
-          {/* Top-Right Compact Part Counter, Audio Tour & Quick Hologram Toggle */}
-          <div className="absolute top-3 right-3 z-10 flex flex-wrap items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={() => void handleToggleAudioTour()}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold border transition-colors ${
-                tourActive
-                  ? 'bg-amber-500 border-amber-400 text-slate-950'
-                  : 'bg-slate-950/95 border-slate-700 text-slate-100 hover:border-cyan-400'
-              }`}
-            >
-              {tourActive ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3 text-cyan-400" />}
-              {tourActive ? 'Stop Tour' : 'Audio Tour'}
-            </button>
-            <span className="rounded-md bg-slate-950/95 border border-slate-700/90 px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-cyan-300">
-              {blueprint.parts.length} parts · {explodePct}%
-            </span>
-          </div>
+          {webglContextLost && (
+            <div className="px-3 py-2 bg-amber-950/90 border-b border-amber-700 text-xs text-amber-200">
+              WebGL 3D context paused by browser — tap Controls or reload view to resume rendering.
+            </div>
+          )}
 
           {/* Live WebGL Canvas Mount */}
           <div
             ref={mountRef}
-            className="w-full flex-1 min-h-[460px] lg:min-h-[540px]"
+            className="w-full flex-1 min-h-[370px] sm:min-h-[420px] lg:min-h-[480px]"
             aria-label={`Interactive 3D Digital Twin of ${blueprint.title}`}
           />
 

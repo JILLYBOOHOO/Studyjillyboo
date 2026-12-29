@@ -31,6 +31,7 @@ import {
   pruneVideoSessions,
   registerVideoSession,
 } from './server/videoProcessor.ts';
+import { registerLearningEngineRoutes } from './server/learningEngineRoutes.ts';
 
 const app = express();
 const PORT = 3000;
@@ -6551,6 +6552,18 @@ const VALID_TWIN_SHAPES = new Set([
   'hex_shield',
   'organ_chamber',
   'muscle_bundle',
+  'heart_chamber',
+  'aorta_arch',
+  'cranium_skull',
+  'ribcage_thorax',
+  'spine_vertebrae',
+  'pelvis_bone',
+  'long_bone_femur',
+  'lung_lobe',
+  'brain_cortex',
+  'digestive_organ',
+  'kidney_bean',
+  'muscle_striated',
 ]);
 
 function isPrivateOrDisallowedIp(ip: string): boolean {
@@ -6906,6 +6919,18 @@ const twin3dSchema = {
               'hex_shield',
               'organ_chamber',
               'muscle_bundle',
+              'heart_chamber',
+              'aorta_arch',
+              'cranium_skull',
+              'ribcage_thorax',
+              'spine_vertebrae',
+              'pelvis_bone',
+              'long_bone_femur',
+              'lung_lobe',
+              'brain_cortex',
+              'digestive_organ',
+              'kidney_bean',
+              'muscle_striated',
             ],
           },
           colorHex: { type: Type.STRING, description: 'Rich vivid hex color like #0ea5e9, #8b5cf6, #10b981, #f59e0b' },
@@ -7152,7 +7177,7 @@ Digitize & analyze ANY uploaded study material (code, PDF, nursing/anatomy notes
 2. twin3d: An Explodable Holographic 3D Digital Twin made of 6 to 9 distinct interlocking parts:
    - Assembled positions must form a cohesive, compact multi-layer 3D assembly centered around (0, 2.0, 0).
    - Every part MUST have a distinct outward/vertical explodedOffset vector (magnitude 1.5–3.2) so sliding Explode to 100% cleanly separates muscles, organs, vessels, or system layers!
-   - ANATOMY MODE: When domainKind is 'anatomy', use 'organ_chamber' for heart chambers/organs/lungs/brain lobes, 'muscle_bundle' for striated muscle groups, 'cylinder_node' for arteries/veins/trachea/bones, and 'torus_ring' for valves/sphincters/joints. Use clear anatomical layers (e.g., 'Muscle Layer', 'Organ Chambers', 'Valves & Conductive', 'Vascular Supply') and nursing clinical pearls + memorable everyday analogies.
+   - ANATOMY MODE: When domainKind is 'anatomy', NEVER use generic cubes or plain blocks for biological tissues! Map structures to sculpted anatomical shapes: 'heart_chamber' (cardiac atria/ventricles), 'aorta_arch' (aortic arch, pulmonary trunk, major arteries/vessels), 'cranium_skull' (skull, mandible, facial/cranial bones), 'ribcage_thorax' (ribcage & sternum), 'spine_vertebrae' (vertebral column & discs), 'pelvis_bone' (pelvic girdle), 'long_bone_femur' (femur, humerus, tibia, joints), 'lung_lobe' (pulmonary lobes & bronchial tree), 'brain_cortex' (cerebral lobes, cerebellum, brainstem), 'digestive_organ' (stomach, liver, GI tract), 'kidney_bean' (renal nephron & kidneys), 'muscle_striated' (skeletal striated muscle bellies like biceps/deltoid/quads), and 'torus_ring' (cardiac valves, sphincters, intervertebral rings). Use clear anatomical layers (e.g., 'Skeletal Frame', 'Striated Musculature', 'Organ Chambers', 'Valves & Neurovascular') and nursing clinical pearls + memorable everyday analogies.
 3. codeWalkthrough: Whenever source contains programming code or software concepts (domainKind === 'code'), generate:
    - runnableHtml: A complete, safe, self-contained HTML+CSS+JS CodePen/W3Schools live preview document showing visually what the code does (interactive sliders/buttons/cards/DOM readout).
    - lines: Complete line-by-line annotation breaking down the code line by line with 'lineNumber', 'code', 'comment' (what THAT exact line does in plain English), and 'conceptTag'. If the user uploaded/pasted source code, preserve and annotate their actual lines!
@@ -10007,6 +10032,773 @@ app.post('/api/quiz/mastery-followup', async (req: Request, res: Response) => {
     const gErr = extractGeminiError(err);
     res.status(gErr.status).json({ error: gErr.message });
   }
+});
+
+// ============================================================================
+// CONNECTED EXTERNAL KNOWLEDGE DATABASES & GOV SCHOLARSHIPS SEARCH
+// ============================================================================
+
+const BIG_TECH_DOMAINS = [
+  'learn.microsoft.com',
+  'cloudskillsboost.google',
+  'skills.google',
+  'grow.google',
+  'ai.google',
+  'developers.google.com',
+  'developers.facebook.com',
+  'developer.mozilla.org',
+  'pytorch.org',
+];
+
+const ACCREDITED_ORG_DOMAINS = [
+  'openstax.org',
+  'owasp.org',
+  'who.int',
+  'ncsbn.org',
+  'nursingworld.org',
+  'ana-nursing.org',
+  'aha.org',
+  'heart.org',
+  'cancer.org',
+  'careeronestop.org',
+  'aacnnursing.org',
+  'ama-assn.org',
+  'khanacademy.org',
+  'mit.edu',
+  'ocw.mit.edu',
+  'stanford.edu',
+  'harvard.edu',
+  'cs50.harvard.edu',
+  'pll.harvard.edu',
+  'yale.edu',
+  'oyc.yale.edu',
+  'cornell.edu',
+  'law.cornell.edu',
+  'purdue.edu',
+  'owl.purdue.edu',
+  'colorado.edu',
+  'phet.colorado.edu',
+  'ox.ac.uk',
+  'cam.ac.uk',
+  'ncbi.nlm.nih.gov',
+  'pubchem.ncbi.nlm.nih.gov',
+  'medlineplus.gov',
+  'pubmed.ncbi.nlm.nih.gov',
+  'cisa.gov',
+  'nist.gov',
+  'congress.gov',
+  'loc.gov',
+  'nasa.gov',
+  'docs.python.org',
+  'angular.dev',
+  'react.dev',
+  'typescriptlang.org',
+  'go.dev',
+  'doc.rust-lang.org',
+  'kotlinlang.org',
+  'docs.swift.org',
+  'en.cppreference.com',
+  'dev.java',
+  'postgresql.org',
+  'php.net',
+  'ruby-lang.org',
+  'r4ds.hadley.nz',
+  'cvc.cervantes.es',
+  'dle.rae.es',
+  'greek-language.gr',
+  'perseus.tufts.edu',
+  'dcc.dickinson.edu',
+  'treccani.it',
+  'apprendre.tv5monde.com',
+  'oli.cmu.edu',
+  'nhk.or.jp',
+  'instituto-camoes.pt',
+  'coerll.utexas.edu',
+  'nuri.iksi.or.kr',
+  'tutorial.math.lamar.edu',
+  'open.umn.edu',
+  'apastyle.apa.org',
+  'style.mla.org',
+  'owl.excelsior.edu',
+  'sites.ed.gov',
+  'ies.ed.gov',
+  'iris.peabody.vanderbilt.edu',
+  'stemteachingtools.org',
+  'fred.stlouisfed.org',
+  'stlouisfed.org',
+  'sec.gov',
+  'bls.gov',
+  'fasb.org',
+  'nrel.gov',
+  'energy.gov',
+  'itl.nist.gov',
+  'healthit.gov',
+  'samhsa.gov',
+  'cdc.gov',
+  'hrsa.gov',
+  'studentaid.gov',
+  'sfs.opm.gov',
+];
+
+function classifyExternalTrust(rawUrl: string, defaultSource: string, categoryHint: string) {
+  let hostname = '';
+  try {
+    hostname = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    hostname = '';
+  }
+
+  const isGov = hostname === 'gov' || hostname.endsWith('.gov') || hostname.endsWith('.mil');
+  const isEdu = hostname.endsWith('.edu') || hostname.endsWith('.ac.uk');
+  const isBigTechOfficial = BIG_TECH_DOMAINS.some(
+    (d) => hostname === d || hostname.endsWith(`.${d}`),
+  );
+  const isAccreditedOrg = ACCREDITED_ORG_DOMAINS.some(
+    (d) => hostname === d || hostname.endsWith(`.${d}`),
+  );
+  const isUniversityCourse =
+    isEdu ||
+    hostname.includes('harvard.edu') ||
+    hostname.includes('mit.edu') ||
+    hostname.includes('stanford.edu') ||
+    hostname.includes('yale.edu') ||
+    hostname.includes('cornell.edu') ||
+    hostname.includes('purdue.edu') ||
+    hostname.includes('phet.colorado.edu');
+
+  const isSocialOrMedia =
+    hostname.includes('youtube.com') ||
+    hostname.includes('youtu.be') ||
+    hostname.includes('reddit.com') ||
+    hostname.includes('tiktok.com') ||
+    hostname.includes('medium.com') ||
+    hostname.includes('quizlet.com') ||
+    hostname.includes('wikipedia.org') ||
+    hostname.includes('osmosis.org') ||
+    hostname.includes('freecodecamp.org') ||
+    hostname.includes('w3schools.com');
+
+  if (isGov) {
+    return {
+      domain: hostname || 'gov',
+      verified: true,
+      isBigTechOfficial: false,
+      isUniversityCourse: false,
+      trustTier: categoryHint === 'peer_reviewed' ? 'verified_peer_reviewed' : 'verified_gov',
+      citationNote: `Verified official government domain (${hostname}).`,
+    };
+  }
+  if (isEdu) {
+    return {
+      domain: hostname,
+      verified: true,
+      isBigTechOfficial: false,
+      isUniversityCourse: true,
+      trustTier: 'verified_edu_org',
+      citationNote: `Verified accredited university / academic domain (${hostname}).`,
+    };
+  }
+  if (isBigTechOfficial) {
+    return {
+      domain: hostname,
+      verified: true,
+      isBigTechOfficial: true,
+      isUniversityCourse: false,
+      trustTier: 'verified_edu_org',
+      citationNote: `Verified official tech academy & engineering curriculum (${hostname}).`,
+    };
+  }
+  if (isAccreditedOrg && !hostname.includes('khanacademy.org')) {
+    return {
+      domain: hostname,
+      verified: true,
+      isBigTechOfficial: false,
+      isUniversityCourse: false,
+      trustTier: hostname.includes('openstax.org') ? 'verified_book' : 'verified_edu_org',
+      citationNote: `Verified accredited/peer-reviewed organization (${hostname}).`,
+    };
+  }
+
+  return {
+    domain: hostname || 'web',
+    verified: false,
+    isBigTechOfficial: false,
+    isUniversityCourse: false,
+    trustTier: 'unverified_web_media',
+    citationNote: `Unverified external ${isSocialOrMedia ? 'media/video' : defaultSource} source — cross-check against accredited university syllabi, textbooks, or .gov standards.`,
+  };
+}
+
+function stripXmlTags(input: string): string {
+  return input
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 6500): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': 'StudyTrackAI-KnowledgeSearch/1.0',
+        Accept: 'application/json,text/xml,application/xml,*/*',
+      },
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchTextWithTimeout(url: string, timeoutMs = 6500): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'StudyTrackAI-KnowledgeSearch/1.0' },
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    return await resp.text();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.post('/api/knowledge/search', async (req: Request, res: Response) => {
+  try {
+    const query = String(req.body?.query || '').trim().slice(0, 220);
+    const filter = String(req.body?.filter || 'all').trim();
+    const subject = String(req.body?.subject || 'all').trim();
+    if (query.length < 2) {
+      res.status(400).json({ error: 'Enter at least 2 characters to search external databases.' });
+      return;
+    }
+
+    const encoded = encodeURIComponent(query);
+    const wantScholarships =
+      filter === 'scholarships' ||
+      subject === 'scholarships' ||
+      /scholarship|grant|fafsa|tuition|funding|hrsa|fellowship|stipend|cybercorps/i.test(query);
+
+    const isMedicalBioChemQuery =
+      subject === 'biology_med' ||
+      subject === 'chemistry' ||
+      subject === 'healthcare_admin' ||
+      /nurs|med|heart|cardiac|anatom|skelet|muscle|organ|clinical|nclex|pharma|disease|biochem|chem|biology|pubmed|dentist|informatics|fhir|hipaa|counsel|mental health|cbt|samhsa|healthit/i.test(
+        query,
+      );
+    const isNonMedicalSubject =
+      [
+        'cs_coding',
+        'world_languages',
+        'calculus',
+        'grammar_citation',
+        'education',
+        'business_econ_ops',
+        'engineering_energy',
+        'cybersecurity',
+        'big_tech',
+        'law',
+        'math',
+        'english',
+        'physics',
+      ].includes(subject) ||
+      /cs50|harvard|mit|stanford|yale|google|microsoft|meta|cyber|owasp|nist|cisa|law|legal|constitution|calculus|linear algebra|algebra|statistics|english|writing|physics|phet|coding|python|react|sql|apa|mla|ieee|citation|purdue owl|excelsior|special education|idea|iep|udl|early childhood|accounting|finance|economics|supply chain|logistics|fred|edgar|electrical|mechanical|robotics|civil|chemical|nrel|renewable|spanish|greek|latin|italian|french|chinese|japanese|portuguese|korean/i.test(
+        query,
+      );
+    const runPubMedAndMedline = !wantScholarships && (isMedicalBioChemQuery || !isNonMedicalSubject);
+
+    const subjectLabelMap: Record<string, string> = {
+      all: 'All Subjects',
+      grammar_citation: 'Grammar, Rhetoric & Citations (APA/MLA/Chicago/IEEE)',
+      education: 'Education (Special Ed, STEM & Early Childhood)',
+      business_econ_ops: 'Business, Accounting, Economics & Supply Chain/IS',
+      engineering_energy: 'Engineering (Electrical/Mech/Civil/Chem) & Renewable Energy',
+      healthcare_admin: 'Nursing, Dentistry, Health Informatics & Mental Health Counseling',
+      cs_coding: 'Tech, AI, Data Science & Coding',
+      world_languages: 'World Languages (Spanish, Greek, Latin, Italian, French, Chinese, Japanese, Portuguese, Korean)',
+      calculus: 'Mathematics (Algebra, Calculus & Statistics)',
+      cybersecurity: 'Cybersecurity & IT',
+      big_tech: 'Google / Meta / Microsoft',
+      universities: 'Free University Courses',
+      law: 'Law & Pre-Law',
+      math: 'Mathematics',
+      english: 'English, Grammar & Citations',
+      physics: 'Physics',
+      biology_med: 'Biology, Anatomy, Nursing & Dentistry',
+      chemistry: 'Chemistry',
+      scholarships: '.gov Scholarships',
+    };
+    const resolvedSubjectLabel = subjectLabelMap[subject] || 'Academic & Course Search';
+
+    const [pubmedTask, openAlexTask, medlineTask, groundedTask] = await Promise.allSettled([
+      // 1. PubMed / NCBI E-utilities (.gov peer-reviewed clinical, biology & chemistry studies)
+      !runPubMedAndMedline
+        ? Promise.resolve([])
+        : (async () => {
+            const searchData = await fetchJsonWithTimeout<{
+              esearchresult?: { idlist?: string[] };
+            }>(
+              `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=4&term=${encoded}`,
+            );
+            const ids = searchData?.esearchresult?.idlist || [];
+            if (!ids.length) return [];
+            const summaryData = await fetchJsonWithTimeout<{
+              result?: Record<
+                string,
+                {
+                  uid?: string;
+                  title?: string;
+                  fulljournalname?: string;
+                  source?: string;
+                  pubdate?: string;
+                  authors?: Array<{ name?: string }>;
+                }
+              >;
+            }>(
+              `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&retmode=json&id=${ids.join(',')}`,
+            );
+            const resultObj = summaryData?.result || {};
+            return ids
+              .map((id) => {
+                const rec = resultObj[id];
+                if (!rec || !rec.title) return null;
+                const url = `https://pubmed.ncbi.nlm.nih.gov/${id}/`;
+                const authors = (rec.authors || [])
+                  .slice(0, 3)
+                  .map((a) => a.name)
+                  .filter(Boolean)
+                  .join(', ');
+                return {
+                  id: `pubmed-${id}`,
+                  title: stripXmlTags(rec.title),
+                  url,
+                  domain: 'pubmed.ncbi.nlm.nih.gov',
+                  sourceDatabase: 'PubMed / NCBI',
+                  subjectArea: resolvedSubjectLabel,
+                  verified: true,
+                  trustTier: 'verified_peer_reviewed',
+                  category: 'clinical_database',
+                  authorsOrAgency: authors || rec.fulljournalname || rec.source || 'PubMed Indexed Journal',
+                  publishedYear: String(rec.pubdate || '').slice(0, 12),
+                  summary: `${rec.fulljournalname || rec.source || 'Peer-reviewed biomedical publication'} (PMID ${id}). Indexed in the U.S. National Library of Medicine.`,
+                  citationNote: `Verified NCBI/PubMed peer-reviewed citation (PMID ${id}).`,
+                };
+              })
+              .filter(Boolean);
+          })(),
+
+      // 2. OpenAlex Academic Books, Textbooks & Peer-Reviewed Works (All Disciplines)
+      wantScholarships
+        ? Promise.resolve([])
+        : (async () => {
+            const oa = await fetchJsonWithTimeout<{
+              results?: Array<{
+                id?: string;
+                doi?: string;
+                title?: string;
+                type?: string;
+                publication_year?: number;
+                primary_location?: {
+                  landing_page_url?: string;
+                  source?: { display_name?: string; is_in_doaj?: boolean };
+                };
+                authorships?: Array<{ author?: { display_name?: string } }>;
+              }>;
+            }>(`https://api.openalex.org/works?search=${encoded}&per-page=5`);
+            return (oa?.results || [])
+              .map((w, idx) => {
+                if (!w.title) return null;
+                const targetUrl =
+                  w.primary_location?.landing_page_url ||
+                  (w.doi ? w.doi : '') ||
+                  w.id ||
+                  'https://openalex.org';
+                const trust = classifyExternalTrust(targetUrl, 'OpenAlex', 'peer_reviewed');
+                const isBook =
+                  w.type === 'book' || w.type === 'book-chapter' || w.type === 'monograph';
+                const venue = w.primary_location?.source?.display_name || 'Academic Press';
+                const authors = (w.authorships || [])
+                  .slice(0, 2)
+                  .map((a) => a.author?.display_name)
+                  .filter(Boolean)
+                  .join(', ');
+                const verified = trust.verified || Boolean(w.doi) || Boolean(w.primary_location?.source?.is_in_doaj);
+                return {
+                  id: `openalex-${idx}-${String(w.id || '').split('/').pop() || idx}`,
+                  title: w.title.slice(0, 180),
+                  url: targetUrl,
+                  domain: trust.domain,
+                  sourceDatabase: 'OpenAlex Books & Journals',
+                  subjectArea: resolvedSubjectLabel,
+                  verified,
+                  trustTier: isBook ? 'verified_book' : verified ? 'verified_peer_reviewed' : 'unverified_web_media',
+                  category: 'textbook_research',
+                  authorsOrAgency: authors || venue,
+                  publishedYear: w.publication_year ? String(w.publication_year) : undefined,
+                  summary: `Published via ${venue}${w.type ? ` (${w.type})` : ''}. Direct scholarly work indexed by OpenAlex.`,
+                  citationNote: w.doi
+                    ? `Peer-reviewed academic work (${w.doi.replace('https://doi.org/', 'DOI: ')}).`
+                    : trust.citationNote,
+                };
+              })
+              .filter(Boolean);
+          })(),
+
+      // 3. MedlinePlus NIH (.gov) Consumer & Nursing Reference
+      !runPubMedAndMedline
+        ? Promise.resolve([])
+        : (async () => {
+            const xml = await fetchTextWithTimeout(
+              `https://wsearch.nlm.nih.gov/ws/query?db=healthTopics&term=${encoded}&retmax=3`,
+            );
+            if (!xml) return [];
+            const docs = Array.from(xml.matchAll(/<document\b[^>]*url="([^"]+)"[^>]*>([\s\S]*?)<\/document>/gi));
+            return docs.slice(0, 3).map((m, idx) => {
+              const url = m[1];
+              const body = m[2];
+              const titleMatch = body.match(/<content\s+name="title"[^>]*>([\s\S]*?)<\/content>/i);
+              const summaryMatch = body.match(/<content\s+name="FullSummary"[^>]*>([\s\S]*?)<\/content>/i);
+              const title = stripXmlTags(titleMatch?.[1] || 'MedlinePlus Clinical Topic');
+              const summary = stripXmlTags(summaryMatch?.[1] || 'Official NIH clinical reference sheet.').slice(0, 260);
+              return {
+                id: `medline-${idx}`,
+                title,
+                url,
+                domain: 'medlineplus.gov',
+                sourceDatabase: 'MedlinePlus (.gov)',
+                subjectArea: 'Biology, Anatomy & Nursing',
+                verified: true,
+                trustTier: 'verified_gov',
+                category: 'clinical_database',
+                authorsOrAgency: 'U.S. National Library of Medicine (NIH)',
+                summary: summary || 'Official NIH MedlinePlus clinical reference.',
+                citationNote: 'Verified U.S. government clinical guideline (medlineplus.gov).',
+              };
+            });
+          })(),
+
+      // 4. Gemini Google Search Grounding for Free University Courses (Harvard/MIT/Stanford/Yale), Big Tech Academies (Google/Meta/Microsoft), .gov Scholarships & Standards, plus Open Web/Media
+      (async () => {
+        if (!process.env.GEMINI_API_KEY) return [];
+        const searchPrompt = wantScholarships
+          ? `Find official U.S. government (.gov) and accredited (.org / .edu) scholarships, grants, fellowships, CyberCorps, HRSA, and FAFSA aid matching: "${query}". Summarize each real official program you found.`
+          : `Subject focus: ${resolvedSubjectLabel}. Find official free courses and verified educational sources (.edu like Harvard CS50, MIT OpenCourseWare, Stanford, Open Yale, Cornell LII, Purdue OWL, PhET; .gov like NIST, CISA, Congress.gov, NIH/PubChem; official Big Tech free portals like Google Cloud Skills Boost / Grow with Google, Microsoft Learn, Meta Developers; OpenStax textbooks) AND helpful web/media study guides for: "${query}". Return real URLs and concise factual summaries.`;
+        const resp = await generateContentResilient({
+          model: MODEL_NAME,
+          contents: [{ role: 'user', parts: [{ text: searchPrompt }] }],
+          config: {
+            systemInstruction:
+              'Return concise, accurate summaries of real external courses, university syllabi, tech academies, textbooks, and web resources found via Google Search so students in any major can tell official .gov/.edu/big-tech courses from unverified web media.',
+            tools: [{ googleSearch: {} }],
+          },
+        });
+
+        const chunks =
+          (
+            resp as {
+              candidates?: Array<{
+                groundingMetadata?: {
+                  groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+                };
+              }>;
+            }
+          ).candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        const overviewSnippet = String(resp.text || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+
+        const seenUrls = new Set<string>();
+        const out: Array<Record<string, unknown>> = [];
+        chunks.forEach((chunk, idx) => {
+          const uri = chunk.web?.uri;
+          const title = chunk.web?.title;
+          if (!uri || !title || seenUrls.has(uri)) return;
+          seenUrls.add(uri);
+          const trust = classifyExternalTrust(uri, 'Web & Media', wantScholarships ? 'scholarship' : 'web');
+          const resolvedSourceDb =
+            wantScholarships && trust.verified
+              ? 'Gov Scholarships (.gov)'
+              : trust.isBigTechOfficial
+                ? 'Big Tech Free Academy'
+                : trust.isUniversityCourse
+                  ? 'Free University Course'
+                  : trust.verified
+                    ? 'Accredited Medical / .org'
+                    : 'General Web / Media';
+          const resolvedCategory = wantScholarships
+            ? 'scholarship_grant'
+            : trust.isUniversityCourse || trust.isBigTechOfficial
+              ? 'textbook_research'
+              : trust.verified
+                ? 'clinical_database'
+                : 'web_media';
+          out.push({
+            id: `grounded-${idx}`,
+            title: title.slice(0, 160),
+            url: uri,
+            domain: trust.domain,
+            sourceDatabase: resolvedSourceDb,
+            subjectArea: resolvedSubjectLabel,
+            verified: trust.verified,
+            trustTier: trust.trustTier,
+            category: resolvedCategory,
+            authorsOrAgency: trust.domain,
+            summary: overviewSnippet || `External resource from ${trust.domain}.`,
+            citationNote: trust.citationNote,
+          });
+        });
+        return out.slice(0, 8);
+      })(),
+    ]);
+
+    const combined: Array<Record<string, unknown>> = [];
+    const seen = new Set<string>();
+    const sourcesQueried: string[] = [];
+
+    const collect = (resArr: unknown[], dbName: string) => {
+      if (resArr.length > 0) sourcesQueried.push(dbName);
+      resArr.forEach((item) => {
+        if (!item || typeof item !== 'object') return;
+        const rec = item as Record<string, unknown>;
+        const u = String(rec.url || '');
+        if (!u || seen.has(u)) return;
+        seen.add(u);
+        combined.push(rec);
+      });
+    };
+
+    if (medlineTask.status === 'fulfilled') collect(medlineTask.value, 'MedlinePlus NIH (.gov)');
+    if (pubmedTask.status === 'fulfilled') collect(pubmedTask.value, 'PubMed / NCBI');
+    if (openAlexTask.status === 'fulfilled') collect(openAlexTask.value, 'OpenAlex Books & Papers');
+    if (groundedTask.status === 'fulfilled') collect(groundedTask.value, 'Live Web & .gov Search');
+
+    const filtered = combined.filter((item) => {
+      if (filter === 'verified') return Boolean(item.verified);
+      if (filter === 'scholarships') return item.category === 'scholarship_grant';
+      if (filter === 'books') return item.category === 'textbook_research';
+      if (filter === 'media') return !Boolean(item.verified);
+      return true;
+    });
+
+    res.json({
+      query,
+      sourcesQueried,
+      results: filtered,
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+// Dedicated Mastery Library Custom AI Turbo Pack + Grounded Sources Generator
+app.post('/api/academy/quick-pack', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(500).json({ error: 'GEMINI_API_KEY is not configured on server.' });
+      return;
+    }
+
+    const domain = String(req.body?.domain || 'coding').trim();
+    const trackName = String(req.body?.trackName || 'Python').trim().slice(0, 80);
+    const speechLang = String(req.body?.speechLang || 'en-US').trim().slice(0, 20);
+    const subtopic = String(req.body?.subtopic || `${trackName} core essentials`).trim().slice(0, 180);
+
+    const groundingTask = generateContentResilient({
+      model: MODEL_NAME,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: `Find the 4 best official docs, university courses (.edu), cultural institutes, or free textbooks for learning "${trackName}: ${subtopic}". Summarize the highest-yield facts cleanly.`,
+            },
+          ],
+        },
+      ],
+      config: {
+        systemInstruction: 'Return real, verified educational links via Google Search.',
+        tools: [{ googleSearch: {} }],
+      },
+    }).catch(() => null);
+
+    const packSchema = {
+      type: Type.OBJECT,
+      properties: {
+        memoryTrick: { type: Type.STRING },
+        cheatSheet: { type: Type.STRING },
+        flashcards: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              front: { type: Type.STRING },
+              back: { type: Type.STRING },
+              hint: { type: Type.STRING },
+              speakText: { type: Type.STRING },
+            },
+            required: ['front', 'back', 'hint'],
+          },
+        },
+        challenges: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              prompt: { type: Type.STRING },
+              snippet: { type: Type.STRING },
+              options: { type: Type.ARRAY, items: { type: Type.STRING } },
+              correctIndex: { type: Type.INTEGER },
+              explanation: { type: Type.STRING },
+            },
+            required: ['prompt', 'options', 'correctIndex', 'explanation'],
+          },
+        },
+      },
+      required: ['memoryTrick', 'cheatSheet', 'flashcards', 'challenges'],
+    };
+
+    const packPrompt =
+      domain === 'language'
+        ? `Create a fun, ultra-clear quick-mastery study pack for ${trackName} (${speechLang}) focused on "${subtopic}". Include:
+- memoryTrick: a 1-2 sentence vivid shortcut/pattern rule
+- cheatSheet: concise Markdown table with native script, pronunciation/romanization, and English meaning
+- flashcards: 3 bite-sized cards (include speakText in native ${trackName} script for audio pronunciation!)
+- challenges: 2 multiple-choice mini quizzes with 4 options each and crisp explanation.`
+        : domain === 'calculus'
+          ? `Create a fast visual-intuition math study pack for "${trackName}: ${subtopic}". Use LaTeX ($...$ / $$...$$) cleanly for math equations. Include:
+- memoryTrick: 1-2 sentence memorable rule (like Russian Dolls, LIATE, Empirical Rule, etc.)
+- cheatSheet: concise Markdown + LaTeX formula summary and worked example
+- flashcards: 3 high-yield concept/trap cards
+- challenges: 2 multiple-choice problems with 4 options each and step-by-step explanation.`
+          : domain === 'academics'
+            ? `Create an authoritative, practical quick-mastery pack for "${trackName}: ${subtopic}" grounded in official style/education standards (APA 7th, MLA 9th, Chicago, IEEE, Purdue OWL, IDEA/IEP/UDL, NGSS 5E, Science of Reading). Include:
+- memoryTrick: 1-2 sentence crystal-clear rule of thumb or mnemonic
+- cheatSheet: concise Markdown formatting table/checklist + exact citation or classroom template
+- flashcards: 3 exam/practical distinction cards
+- challenges: 2 realistic multiple-choice scenarios (fix the citation/grammar error or classroom compliance decision) with 4 options each and explanation.`
+            : domain === 'professions'
+              ? `Create an applied, exam-ready quick-mastery pack for "${trackName}: ${subtopic}" using authoritative university, .gov, and clinical/engineering standards (GAAP, FRED/BLS, Little's Law, IEEE/ASME/NREL, NCLEX ABCs, HL7 FHIR, HIPAA, CBT/OARS). Use LaTeX ($...$) for formulas if applicable. Include:
+- memoryTrick: 1-2 sentence high-yield intuition or clinical/financial/engineering rule
+- cheatSheet: concise Markdown key equations/protocols table + worked real-world scenario
+- flashcards: 3 high-yield concept/exam-trap cards
+- challenges: 2 applied case multiple-choice questions with 4 options each and crisp rationale.`
+              : `Create a practical, quick-learning tech/programming study pack for "${trackName}: ${subtopic}". Include:
+- memoryTrick: 1-2 sentence vivid mental model
+- cheatSheet: crisp runnable code/formula block (\`\`\`...) + bullet points on when to use it
+- flashcards: 3 high-yield cards
+- challenges: 2 output-prediction or architecture/security multiple-choice scenarios with 4 options each and explanation.`;
+
+    const packTask = generateContentResilient({
+      model: MODEL_NAME,
+      contents: [{ role: 'user', parts: [{ text: packPrompt }] }],
+      config: {
+        systemInstruction:
+          'You are a world-class rapid learning coach. Output concise, accurate JSON matching the schema with zero filler.',
+        responseMimeType: 'application/json',
+        responseSchema: packSchema,
+      },
+    });
+
+    const [packResp, groundedResp] = await Promise.all([packTask, groundingTask]);
+    const parsed = JSON.parse(String(packResp.text || '{}')) as {
+      memoryTrick?: string;
+      cheatSheet?: string;
+      flashcards?: Array<{ front?: string; back?: string; hint?: string; speakText?: string }>;
+      challenges?: Array<{
+        prompt?: string;
+        snippet?: string;
+        options?: string[];
+        correctIndex?: number;
+        explanation?: string;
+      }>;
+    };
+
+    const chunks =
+      (
+        groundedResp as {
+          candidates?: Array<{
+            groundingMetadata?: {
+              groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+            };
+          }>;
+        } | null
+      )?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+
+    const seen = new Set<string>();
+    const sources: Array<Record<string, unknown>> = [];
+    for (const chunk of chunks) {
+      const uri = chunk.web?.uri;
+      const title = chunk.web?.title;
+      if (!uri || !title || seen.has(uri)) continue;
+      seen.add(uri);
+      const trust = classifyExternalTrust(uri, 'Web Resource', 'academic');
+      sources.push({
+        title: title.slice(0, 120),
+        url: uri,
+        domain: trust.domain,
+        sourceType: trust.isUniversityCourse
+          ? 'University (.edu)'
+          : trust.isBigTechOfficial || trust.verified
+            ? 'Official Docs'
+            : 'Interactive Visual Media',
+        verified: trust.verified,
+        whyBest: trust.citationNote,
+      });
+      if (sources.length >= 4) break;
+    }
+
+    const stamp = Date.now();
+    res.json({
+      pack: {
+        topic: subtopic,
+        trackName,
+        memoryTrick: String(parsed.memoryTrick || `${trackName}: focus on core patterns first.`),
+        cheatSheet: String(parsed.cheatSheet || ''),
+        flashcards: (parsed.flashcards || []).slice(0, 4).map((fc, idx) => ({
+          id: `turbo-fc-${stamp}-${idx}`,
+          front: String(fc.front || 'Prompt'),
+          back: String(fc.back || 'Answer'),
+          hint: String(fc.hint || 'Think about the core pattern'),
+          speakText: fc.speakText ? String(fc.speakText) : undefined,
+        })),
+        challenges: (parsed.challenges || []).slice(0, 3).map((ch, idx) => ({
+          id: `turbo-ch-${stamp}-${idx}`,
+          prompt: String(ch.prompt || 'Question'),
+          snippet: ch.snippet ? String(ch.snippet) : undefined,
+          options: Array.isArray(ch.options) ? ch.options.slice(0, 4).map(String) : ['A', 'B', 'C', 'D'],
+          correctIndex: Number.isInteger(ch.correctIndex) ? Number(ch.correctIndex) : 0,
+          explanation: String(ch.explanation || ''),
+        })),
+        sources,
+      },
+    });
+  } catch (err) {
+    const gErr = extractGeminiError(err);
+    res.status(gErr.status).json({ error: gErr.message });
+  }
+});
+
+registerLearningEngineRoutes(app, {
+  upload,
+  createInteractionTextResilient,
+  buildInputBlockFromUploadedFile,
+  extractGeminiError,
+  safeUnlink,
 });
 
 // Ensure unmatched /api/* endpoints NEVER fall through to HTML (index.html)

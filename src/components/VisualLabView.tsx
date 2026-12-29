@@ -27,6 +27,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type {
+  AdaptiveDnaModality,
   Course,
   LectureAnalysis,
   MeetingRecord,
@@ -35,8 +36,10 @@ import type {
 } from '../types';
 import { useAccessibility } from './AccessibilityContext';
 import { Google3DModelViewer } from './Google3DModelViewer';
+import { MiniCodePreviewWidget } from './MiniCodePreviewWidget';
 import { TiltCard3D } from './TiltCard3D';
 import { ThreeStudioScene } from './ThreeStudioScene';
+import { VirtualSimulationLabsPanel } from './VirtualSimulationLabsPanel';
 import { VisualizeAnythingStudio } from './VisualizeAnythingStudio';
 import { safeFetchJson } from '../lib/safeFetchJson';
 import {
@@ -45,7 +48,7 @@ import {
   VisualThreeScene,
 } from './VisualThreeScene';
 
-type LabSection = 'visualize' | 'studio3d' | 'code' | 'three' | 'google3d' | 'github';
+export type LabSection = 'visualize' | 'simlabs' | 'studio3d' | 'code' | 'three' | 'google3d' | 'github';
 type CodeLanguage = 'html' | 'javascript' | 'python';
 
 interface VisualStep {
@@ -78,7 +81,17 @@ interface VisualLabViewProps {
   lectures?: LectureAnalysis[];
   modules?: ModuleGuide[];
   meetings?: MeetingRecord[];
+  initialSection?: LabSection | null;
+  onClearInitialSection?: () => void;
+  initialPrompt?: string | null;
+  onClearInitialPrompt?: () => void;
+  onRecordDnaSignal?: (
+    modality: AdaptiveDnaModality,
+    topic: string,
+    correct: boolean,
+  ) => void;
   onSaveSmartNote: (note: Omit<SmartNoteCard, 'id' | 'createdAt'>) => Promise<string | void>;
+  powerToolsEnabled?: boolean;
 }
 
 const CODE_TEMPLATES: Record<
@@ -368,12 +381,26 @@ export function VisualLabView({
   lectures = [],
   modules = [],
   meetings = [],
+  initialSection = null,
+  onClearInitialSection,
+  initialPrompt = null,
+  onClearInitialPrompt,
+  onRecordDnaSignal,
   onSaveSmartNote,
+  powerToolsEnabled = false,
 }: VisualLabViewProps) {
   const { announce, speak, sciFiMode } = useAccessibility();
 
   const labContainerRef = useRef<HTMLDivElement | null>(null);
-  const [section, setSection] = useState<LabSection>('visualize');
+  const [section, setSection] = useState<LabSection>(initialSection || 'visualize');
+  const [showQuickSandbox, setShowQuickSandbox] = useState(false);
+
+  useEffect(() => {
+    if (initialSection) {
+      setSection(initialSection);
+      onClearInitialSection?.();
+    }
+  }, [initialSection, onClearInitialSection]);
   const [presetId, setPresetId] = useState<ThreeScenePresetId>('neural-network');
 
   // Code Editor state
@@ -812,11 +839,16 @@ export function VisualLabView({
 
   const tabItems: Array<{ id: LabSection; label: string; icon: typeof Code2 }> = [
     { id: 'visualize', label: 'Visualize Anything & 3D Twin', icon: Sparkles },
+    { id: 'simlabs', label: 'Virtual Simulation Labs', icon: Wand2 },
     { id: 'studio3d', label: 'Three.js Studio 3D PBR', icon: Box },
     { id: 'code', label: 'Code & Live Preview', icon: Code2 },
     { id: 'three', label: '3D / WebXR VR & AR', icon: Glasses },
-    { id: 'google3d', label: 'Google 3D & .GLB AR', icon: Box },
-    { id: 'github', label: 'GitHub & Antigravity/Codex', icon: FolderGit2 },
+    ...(powerToolsEnabled || section === 'google3d'
+      ? [{ id: 'google3d' as LabSection, label: 'Google 3D & .GLB AR', icon: Box }]
+      : []),
+    ...(powerToolsEnabled || section === 'github'
+      ? [{ id: 'github' as LabSection, label: 'GitHub & Antigravity/Codex', icon: FolderGit2 }]
+      : []),
   ];
 
   useEffect(() => {
@@ -909,6 +941,8 @@ export function VisualLabView({
           lectures={lectures}
           modules={modules}
           meetings={meetings}
+          initialPrompt={initialPrompt}
+          onClearInitialPrompt={onClearInitialPrompt}
           onSaveSmartNote={onSaveSmartNote}
           onExportToGoogleViewer={(url, title, description) => {
             registerBlobUrl(url);
@@ -922,12 +956,47 @@ export function VisualLabView({
         />
       )}
 
+      {/* SECTION 0A: VIRTUAL SIMULATION LABS */}
+      {section === 'simlabs' && (
+        <VirtualSimulationLabsPanel
+          onSaveSmartNote={onSaveSmartNote}
+          onRecordDnaSignal={onRecordDnaSignal}
+        />
+      )}
+
       {/* SECTION 0B: THREE.JS STUDIO PBR PROCEDURAL 3D SCENES */}
       {section === 'studio3d' && <ThreeStudioScene />}
 
       {/* SECTION 1: CODE EDITOR & LIVE VISUAL PREVIEW */}
       {section === 'code' && (
         <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/90 p-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-slate-900 dark:text-white">
+                Quick Mini Code Sandbox
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Test rapid HTML, JavaScript, or Python snippets side-by-side or use the full AI Visual Trace editor below
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowQuickSandbox((v) => !v)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-cyan-500/40 bg-cyan-500/10 text-cyan-800 dark:text-cyan-200 hover:bg-cyan-500/20 transition-colors"
+            >
+              {showQuickSandbox ? 'Hide Mini Sandbox' : 'Open Mini Sandbox'}
+            </button>
+          </div>
+
+          {showQuickSandbox && (
+            <div className="rounded-xl border border-cyan-500/35 bg-white dark:bg-slate-950/90 p-4">
+              <MiniCodePreviewWidget
+                courses={courses}
+                onSaveSmartNote={onSaveSmartNote}
+              />
+            </div>
+          )}
+
           {/* Toolbar */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">

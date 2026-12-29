@@ -676,7 +676,19 @@ export type DigitalTwinPartShape =
   | 'capsule_module'
   | 'hex_shield'
   | 'organ_chamber'
-  | 'muscle_bundle';
+  | 'muscle_bundle'
+  | 'heart_chamber'
+  | 'aorta_arch'
+  | 'cranium_skull'
+  | 'ribcage_thorax'
+  | 'spine_vertebrae'
+  | 'pelvis_bone'
+  | 'long_bone_femur'
+  | 'lung_lobe'
+  | 'brain_cortex'
+  | 'digestive_organ'
+  | 'kidney_bean'
+  | 'muscle_striated';
 
 export interface DigitalTwinPart {
   id: string;
@@ -711,6 +723,7 @@ export interface DigitalTwinBlueprint {
   parts: DigitalTwinPart[];
   connections: DigitalTwinConnection[];
   iterationNote?: string;
+  modelPresetId?: string;
 }
 
 export interface VisualDiagramNode {
@@ -1132,6 +1145,9 @@ export interface UserStudyPreferences {
   highContrast: boolean;
   simplifiedFocusMode: boolean;
   reducedMotion: boolean;
+  powerToolsEnabled?: boolean;
+  firstWinCompleted?: boolean;
+  preferredLearningVibe?: LearnerStyle;
   updatedAt?: string;
 }
 
@@ -1192,6 +1208,256 @@ export interface SharedChallengeEntry {
   elapsedSeconds: number;
   createdAt: string;
 }
+
+export type LearningBundleDomain =
+  | 'medical_anatomy'
+  | 'code_cs'
+  | 'math_ai'
+  | 'science_chem'
+  | 'business_law'
+  | 'general';
+
+export type LearningBundleMode =
+  | '3d'
+  | 'audio'
+  | 'mindmap'
+  | 'shorts'
+  | 'flashcards'
+  | 'code'
+  | 'quiz'
+  | 'notes';
+
+export interface IngestedLearningBundle {
+  bundleId: string;
+  courseCode: string;
+  sourceLabel: string;
+  createdAt: string;
+  title: string;
+  domain: LearningBundleDomain;
+  plainSummary: string;
+  audioLessonScript: string;
+  threeDPrompt: string;
+  codeSnippetTitle: string;
+  codeSnippetHtml: string;
+  keyConcepts: Array<{
+    term: string;
+    plainExplanation: string;
+    whyItMatters: string;
+  }>;
+  mindMapNodes: Array<{
+    id: string;
+    label: string;
+    relation: string;
+  }>;
+  flashcards: Array<{
+    front: string;
+    back: string;
+    hint: string;
+  }>;
+  quizQuestions: Array<{
+    prompt: string;
+    options: string[];
+    correctOptionIndex: number;
+    explanation: string;
+  }>;
+  shortHooks: Array<{
+    hook: string;
+    body: string;
+    takeaway: string;
+  }>;
+  recommendedStartingMode: LearningBundleMode;
+}
+
+export type AdaptiveDnaModality =
+  | 'visual_3d'
+  | 'audio_story'
+  | 'shorts_feed'
+  | 'flashcards'
+  | 'socratic_ai'
+  | 'code_lab'
+  | 'sim_labs'
+  | 'teach_ai';
+
+export interface AdaptiveDnaModalityStats {
+  attempts: number;
+  wins: number;
+  masteryScore: number; // 0..100
+  lastUsedAt: string;
+}
+
+export interface AdaptiveDnaProfile {
+  id: string;
+  preferredStyle: LearnerStyle;
+  strongestModality: AdaptiveDnaModality;
+  modalities: Record<AdaptiveDnaModality, AdaptiveDnaModalityStats>;
+  recentSignals: Array<{
+    modality: AdaptiveDnaModality;
+    topic: string;
+    correct: boolean;
+    deltaPct: number;
+    timestamp: string;
+  }>;
+  updatedAt: string;
+}
+
+export interface KnowledgeMapNode {
+  id: string;
+  label: string;
+  courseCode: string;
+  cluster: string;
+  masteryPct: number;
+  summary: string;
+  recommendedTool: '3d' | 'sim_lab' | 'code' | 'quiz' | 'teach_ai' | 'audio';
+}
+
+export interface KnowledgeMapEdge {
+  fromId: string;
+  toId: string;
+  relationship: string;
+  whyItConnects: string;
+}
+
+export interface UniversalKnowledgeMap {
+  id: string;
+  mapTitle: string;
+  synthesisInsight: string;
+  nodes: KnowledgeMapNode[];
+  edges: KnowledgeMapEdge[];
+  createdAt: string;
+}
+
+export interface EmergencyExamBlock {
+  step: number;
+  title: string;
+  minutes: number;
+  priority: 'Critical' | 'High Yield' | 'Verify';
+  focusReason: string;
+  actionMode: 'quiz' | 'flashcards' | 'teach_ai' | 'audio' | 'sim_lab' | 'code';
+  completed?: boolean;
+}
+
+export interface EmergencyExamPlan {
+  id: string;
+  courseCode: string;
+  examTitle: string;
+  hoursRemaining: number;
+  strategyHeadline: string;
+  triageSummary: string;
+  blocks: EmergencyExamBlock[];
+  cheatSheetPoints: string[];
+  survivalQuestions: Array<{
+    prompt: string;
+    options: string[];
+    correctOptionIndex: number;
+    whyItShowsUpOnExams: string;
+  }>;
+  createdAt: string;
+}
+
+export type MarketplaceItemKind =
+  | 'study_deck'
+  | 'quiz'
+  | 'exam'
+  | 'model_3d'
+  | 'theme'
+  | 'template'
+  | 'simulation'
+  | 'roadmap';
+
+export interface MarketplaceItem {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  title: string;
+  description: string;
+  kind: MarketplaceItemKind;
+  courseCode: string;
+  tags: string[];
+  payloadJson: string;
+  likesCount: number;
+  importsCount: number;
+  published: boolean;
+  isBuiltIn?: boolean;
+  createdAt: string;
+}
+
+export type KnowledgeTrustTier =
+  | 'verified_gov'
+  | 'verified_edu_org'
+  | 'verified_peer_reviewed'
+  | 'verified_book'
+  | 'unverified_web_media';
+
+export interface ExternalKnowledgeResult {
+  id: string;
+  title: string;
+  url: string;
+  domain: string;
+  sourceDatabase:
+    | 'PubMed / NCBI'
+    | 'MedlinePlus (.gov)'
+    | 'OpenAlex Books & Journals'
+    | 'Gov Scholarships (.gov)'
+    | 'Accredited Medical / .org'
+    | 'Free University Course'
+    | 'Big Tech Free Academy'
+    | 'General Web / Media';
+  verified: boolean;
+  trustTier: KnowledgeTrustTier;
+  category:
+    | 'clinical_database'
+    | 'scholarship_grant'
+    | 'textbook_research'
+    | 'web_media';
+  subjectArea?: string;
+  authorsOrAgency: string;
+  publishedYear?: string;
+  summary: string;
+  citationNote: string;
+}
+
+export interface CommunityQuestion {
+  id: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  body: string;
+  courseCode: string;
+  tags: string[];
+  sourceUrl?: string;
+  sourceVerified?: boolean;
+  answersCount: number;
+  upvotes: number;
+  upvotedBy: string[];
+  acceptedAnswerId?: string;
+  createdAt: string;
+}
+
+export interface CommunityAnswer {
+  id: string;
+  questionId: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+  citationUrl?: string;
+  citationVerified?: boolean;
+  upvotes: number;
+  upvotedBy: string[];
+  isAccepted: boolean;
+  createdAt: string;
+}
+
+export interface StudyBuddyContact {
+  id: string;
+  buddyName: string;
+  buddyHandle: string;
+  courseFocus: string;
+  invitesSent: number;
+  lastDuelRoomId: string;
+  createdAt: string;
+}
+
+
 
 
 

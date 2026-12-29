@@ -27,6 +27,7 @@ import {
 import { Explodable3DTwinViewer } from './Explodable3DTwinViewer';
 import { MathText } from './MathText';
 import { useAccessibility } from './AccessibilityContext';
+import { MEDICAL_ANATOMY_PACKS, type MedicalAnatomyPreset } from '../lib/anatomyAtlasData';
 import { safeFetchJson } from '../lib/safeFetchJson';
 import type {
   CodeLineWalkthrough,
@@ -48,6 +49,8 @@ interface VisualizeAnythingStudioProps {
   meetings: MeetingRecord[];
   onSaveSmartNote?: (note: Omit<SmartNoteCard, 'id' | 'createdAt'>) => Promise<unknown>;
   onExportToGoogleViewer?: (glbUrl: string, title: string, description: string) => void;
+  initialPrompt?: string | null;
+  onClearInitialPrompt?: () => void;
 }
 
 type InputSourceTab = 'upload' | 'library' | 'link' | 'text';
@@ -406,16 +409,6 @@ const DEFAULT_SHOWCASE_PACK: UniversalVisualizationPack = {
 };
 
 const QUICK_TOPIC_STARTERS = [
-  {
-    title: 'Nursing Anatomy: Heart Chambers, Valves & Muscles',
-    courseCode: 'NSG201',
-    text: 'Nursing Anatomy & Physiology of the Human Heart: Visualize Right Atrium (deoxygenated venous return), Right Ventricle (pumps blood through pulmonary valve to lungs), Left Atrium (oxygenated pulmonary vein return), thick Left Ventricle Myocardium (muscle wall pumping blood into the Aorta), Tricuspid & Mitral Valves, Coronary Arteries, and SA/AV Electrical Conduction Nodes. Include clinical nursing assessment pearls for each structure.',
-  },
-  {
-    title: 'Musculoskeletal: Biceps, Triceps, Tendons & Shoulder',
-    courseCode: 'NSG202',
-    text: 'Human Upper Arm & Shoulder Musculoskeletal Anatomy for Nursing & Pre-Med: Biceps Brachii muscle belly, Triceps Brachii antagonist muscle, Deltoid cap muscle, Rotator Cuff Supraspinatus tendon, Brachial Artery & Median Nerve neurovascular bundle, and Humerus Bone & Glenohumeral Joint Capsule.',
-  },
   {
     title: 'CodePen Live: Animated Neon Flexbox Profile Card (HTML/CSS/JS)',
     courseCode: 'WEB101',
@@ -1135,22 +1128,34 @@ export function VisualizeAnythingStudio({
   meetings,
   onSaveSmartNote,
   onExportToGoogleViewer,
+  initialPrompt,
+  onClearInitialPrompt,
 }: VisualizeAnythingStudioProps) {
   const { speak, stopSpeaking } = useAccessibility();
-  const [sourceTab, setSourceTab] = useState<InputSourceTab>('upload');
+  const [sourceTab, setSourceTab] = useState<InputSourceTab>(initialPrompt ? 'text' : 'upload');
   const [outputTab, setOutputTab] = useState<OutputModeTab>('twin3d');
 
   // Input controls
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [sourceUrl, setSourceUrl] = useState('');
-  const [sourceText, setSourceText] = useState('');
+  const [sourceText, setSourceText] = useState(initialPrompt || '');
   const [sourceTitle, setSourceTitle] = useState('');
+
+  useEffect(() => {
+    if (initialPrompt) {
+      setSourceTab('text');
+      setOutputTab('twin3d');
+      setSourceText(initialPrompt);
+      onClearInitialPrompt?.();
+    }
+  }, [initialPrompt, onClearInitialPrompt]);
   const [selectedCourseCode, setSelectedCourseCode] = useState(courses[0]?.code || 'AIL1001');
   const [libraryQuery, setLibraryQuery] = useState('');
   const [selectedLibraryKey, setSelectedLibraryKey] = useState<string>('');
 
-  // Active Visualization Pack
+  // Active Visualization Pack & instant Medical 3D Atlas preset selection
   const [pack, setPack] = useState<UniversalVisualizationPack>(DEFAULT_SHOWCASE_PACK);
+  const [activeAnatomyId, setActiveAnatomyId] = useState<string | null>(null);
   const [sourceContextText, setSourceContextText] = useState<string>(
     DEFAULT_SHOWCASE_PACK.sourceSummary,
   );
@@ -1159,6 +1164,15 @@ export function VisualizeAnythingStudio({
   const [savingNote, setSavingNote] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [speakingPoster, setSpeakingPoster] = useState(false);
+
+  const handleLoadAnatomyPreset = (preset: MedicalAnatomyPreset) => {
+    setErrorMsg(null);
+    setSavedNotice(null);
+    setActiveAnatomyId(preset.id);
+    setPack(preset.pack);
+    setSourceContextText(preset.pack.sourceSummary);
+    setOutputTab('twin3d');
+  };
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1302,6 +1316,7 @@ export function VisualizeAnythingStudio({
         throw new Error(data.error || 'Could not generate visualization.');
       }
       const nextPack = data as UniversalVisualizationPack;
+      setActiveAnatomyId(null);
       setPack(nextPack);
       if (nextPack.domainKind === 'code' && nextPack.codeWalkthrough?.lines?.length) {
         setOutputTab('codewalk');
@@ -1713,10 +1728,63 @@ export function VisualizeAnythingStudio({
         )}
       </section>
 
-      {/* Quick Visual Starters Bar (Always Visible for 1-Click Nursing Anatomy & CodePen Demos) */}
+      {/* Pre-Loaded Nursing & Medical 3D Anatomy Atlas (Instant Offline Models) */}
+      <section className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/60 dark:bg-slate-900/90 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-rose-800 dark:text-rose-300">
+              Nursing &amp; Medical 3D Anatomy Atlas (Instant Offline Specimens)
+            </h3>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+              Switch immediately between sculpted 3D Heart, Skeleton, Muscles, Brain, Lungs, and Abdominal/Renal organs with clinical nursing pearls.
+            </p>
+          </div>
+          {activeAnatomyId && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveAnatomyId(null);
+                setPack(DEFAULT_SHOWCASE_PACK);
+                setSourceContextText(DEFAULT_SHOWCASE_PACK.sourceSummary);
+              }}
+              className="px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              Back to AI Showcase
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {MEDICAL_ANATOMY_PACKS.map((preset) => {
+            const active = activeAnatomyId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleLoadAnatomyPreset(preset)}
+                className={`text-left px-3 py-2 rounded-lg border transition-colors ${
+                  active
+                    ? 'bg-rose-700 dark:bg-rose-600 text-white border-rose-700 dark:border-rose-500 shadow-sm'
+                    : 'bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 border-rose-200/80 dark:border-slate-700 hover:border-rose-400 dark:hover:border-rose-500'
+                }`}
+              >
+                <p className="text-xs font-bold leading-tight">{preset.shortLabel}</p>
+                <p
+                  className={`text-[10px] mt-0.5 truncate ${
+                    active ? 'text-rose-100' : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {preset.systemTag}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Quick Visual Starters Bar (CodePen, Python & AI Demos) */}
       <div className="flex flex-wrap items-center gap-1.5 px-1">
         <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
-          Instant Holographic &amp; CodePen Starters:
+          Instant Coding &amp; AI Lab Starters:
         </span>
         {QUICK_TOPIC_STARTERS.map((starter) => (
           <button

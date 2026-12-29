@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   Film,
@@ -115,6 +116,7 @@ export function ThemeEditorModal() {
   const [customThemeName, setCustomThemeName] = useState('');
   const [importJsonText, setImportJsonText] = useState('');
   const [showImportBox, setShowImportBox] = useState(false);
+  const [showOptionalFx, setShowOptionalFx] = useState(false);
   const [studioStatus, setStudioStatus] = useState<string | null>(null);
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -698,7 +700,7 @@ export function ThemeEditorModal() {
             <input
               type="range"
               min={85}
-              max={150}
+              max={200}
               step={5}
               value={Math.round(textScale * 100)}
               onChange={(e) => setTextScale(Number(e.target.value) / 100)}
@@ -749,8 +751,10 @@ export function ThemeEditorModal() {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {THEME_PRESETS.map((preset) => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {THEME_PRESETS.filter((p) =>
+                ['obsidian_gold', 'atkinson_accessible', 'warm_sand_light'].includes(p.id),
+              ).map((preset) => {
                 const selected = themeConfig.presetId === preset.id;
                 return (
                   <button
@@ -783,7 +787,73 @@ export function ThemeEditorModal() {
             </div>
           </section>
 
-          {/* 2. Page Under-Layer / Wallpaper & Backdrop */}
+          {/* Optional Visual Labs & Fun FX Accordion */}
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-4">
+            <button
+              type="button"
+              onClick={() => setShowOptionalFx((v) => !v)}
+              aria-expanded={showOptionalFx}
+              className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 hover:border-cyan-500/50 text-left transition-colors"
+            >
+              <div>
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  Optional Visual Labs &amp; Fun FX
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Extra presets, image/video wallpapers, glassmorphism sliders, fonts, icons &amp; cursor particles
+                </p>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${
+                  showOptionalFx ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {showOptionalFx && (
+              <div className="space-y-5">
+                {/* Extra Theme Presets */}
+                <section className="space-y-2">
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    Additional Studio Presets
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {THEME_PRESETS.filter(
+                      (p) => !['obsidian_gold', 'atkinson_accessible', 'warm_sand_light'].includes(p.id),
+                    ).map((preset) => {
+                      const selected = themeConfig.presetId === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyThemePreset(preset.id)}
+                          className={`text-left p-2.5 rounded-xl border transition-all ${
+                            selected
+                              ? 'border-cyan-500 bg-cyan-500/10 ring-1 ring-cyan-500/40'
+                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 mb-1">
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
+                              style={{
+                                background: `linear-gradient(135deg, ${preset.config.neonPrimary}, ${preset.config.neonSecondary})`,
+                              }}
+                            />
+                            <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {preset.name}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug">
+                            {preset.tagline}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* 2. Page Under-Layer / Wallpaper & Backdrop */}
           <section className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
             <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-cyan-500" />
@@ -1502,6 +1572,9 @@ export function ThemeEditorModal() {
               </div>
             )}
           </section>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Footer */}

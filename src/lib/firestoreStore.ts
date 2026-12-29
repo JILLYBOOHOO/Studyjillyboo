@@ -1,9 +1,12 @@
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -119,6 +122,16 @@ import {
   type UnlockedBadgeRecord,
   type UserStudyPreferences,
   type VoiceLessonSession,
+  type AdaptiveDnaModality,
+  type AdaptiveDnaModalityStats,
+  type AdaptiveDnaProfile,
+  type UniversalKnowledgeMap,
+  type EmergencyExamPlan,
+  type MarketplaceItem,
+  type MarketplaceItemKind,
+  type CommunityQuestion,
+  type CommunityAnswer,
+  type StudyBuddyContact,
 } from '../types';
 
 const TAXONOMY_SET = new Set<string>(TAXONOMY_FOLDERS);
@@ -1290,26 +1303,35 @@ export function subscribeWorkspace(
         data.shortsVibe === 'visual_story'
           ? data.shortsVibe
           : 'hype_mc';
-      callbacks.onUserPreferences({
-        shortsVibe: vibe,
-        shortsAutoSpeak: Boolean(data.shortsAutoSpeak),
-        shortsAutoAdvance: Boolean(data.shortsAutoAdvance),
-        shortsFilterKind: String(data.shortsFilterKind || 'all'),
-        shortsCourseCode: String(data.shortsCourseCode || 'ALL'),
-        shortsLikedIds: Array.isArray(data.shortsLikedIds) ? data.shortsLikedIds.map(String) : [],
-        shortsSavedIds: Array.isArray(data.shortsSavedIds) ? data.shortsSavedIds.map(String) : [],
-        quizMasteryUntil100: data.quizMasteryUntil100 !== false,
-        colorMode: data.colorMode === 'light' ? 'light' : 'dark',
-        themePresetId: String(data.themePresetId || 'sci_fi_cobalt'),
-        fontTheme: String(data.fontTheme || 'modern'),
-        textScale: Math.max(0.85, Math.min(1.5, Number(data.textScale || 1))),
-        speechRate: Math.max(0.75, Math.min(2.0, Number(data.speechRate || 1))),
-        dyslexiaFriendly: Boolean(data.dyslexiaFriendly),
-        highContrast: Boolean(data.highContrast),
-        simplifiedFocusMode: Boolean(data.simplifiedFocusMode),
-        reducedMotion: Boolean(data.reducedMotion),
-        updatedAt: timestampToIso(data.updatedAt),
-      });
+        const vibeLevel: LearnerStyle =
+          data.preferredLearningVibe === 'auditory' ||
+          data.preferredLearningVibe === 'hands_on' ||
+          data.preferredLearningVibe === 'reading'
+            ? data.preferredLearningVibe
+            : 'visual';
+        callbacks.onUserPreferences({
+          shortsVibe: vibe,
+          shortsAutoSpeak: Boolean(data.shortsAutoSpeak),
+          shortsAutoAdvance: Boolean(data.shortsAutoAdvance),
+          shortsFilterKind: String(data.shortsFilterKind || 'all'),
+          shortsCourseCode: String(data.shortsCourseCode || 'ALL'),
+          shortsLikedIds: Array.isArray(data.shortsLikedIds) ? data.shortsLikedIds.map(String) : [],
+          shortsSavedIds: Array.isArray(data.shortsSavedIds) ? data.shortsSavedIds.map(String) : [],
+          quizMasteryUntil100: data.quizMasteryUntil100 !== false,
+          colorMode: data.colorMode === 'dark' ? 'dark' : 'light',
+          themePresetId: String(data.themePresetId || 'ivory_gold_editorial'),
+          fontTheme: String(data.fontTheme || 'modern'),
+          textScale: Math.max(0.85, Math.min(2.0, Number(data.textScale || 1))),
+          speechRate: Math.max(0.75, Math.min(2.0, Number(data.speechRate || 1))),
+          dyslexiaFriendly: Boolean(data.dyslexiaFriendly),
+          highContrast: Boolean(data.highContrast),
+          simplifiedFocusMode: Boolean(data.simplifiedFocusMode),
+          reducedMotion: Boolean(data.reducedMotion),
+          powerToolsEnabled: Boolean(data.powerToolsEnabled),
+          firstWinCompleted: Boolean(data.firstWinCompleted),
+          preferredLearningVibe: vibeLevel,
+          updatedAt: timestampToIso(data.updatedAt),
+        });
     },
     (err) => {
       try {
@@ -3162,7 +3184,7 @@ const VALID_SHORT_VIBES = new Set<StudyShortVibe>([
 
 export async function createStudyShortsBatchDoc(
   uid: string,
-  shorts: StudyShortItem[],
+  shorts: Array<Omit<StudyShortItem, 'id' | 'createdAt'> & { id?: string; createdAt?: string }>,
 ): Promise<string[]> {
   const safeBatch = (shorts || []).slice(0, 8);
   if (safeBatch.length === 0) return [];
@@ -3256,6 +3278,13 @@ export async function upsertUserPreferencesDoc(
     ? prefs.shortsVibe
     : 'hype_mc';
 
+  const preferredLearningVibe: LearnerStyle =
+    prefs.preferredLearningVibe === 'auditory' ||
+    prefs.preferredLearningVibe === 'hands_on' ||
+    prefs.preferredLearningVibe === 'reading'
+      ? prefs.preferredLearningVibe
+      : 'visual';
+
   const payload = {
     shortsVibe,
     shortsAutoSpeak: Boolean(prefs.shortsAutoSpeak),
@@ -3271,15 +3300,18 @@ export async function upsertUserPreferencesDoc(
       .map((s) => clampStr(s, 140, ''))
       .filter(Boolean),
     quizMasteryUntil100: Boolean(prefs.quizMasteryUntil100),
-    colorMode: prefs.colorMode === 'light' ? 'light' : 'dark',
-    themePresetId: clampStr(prefs.themePresetId, 80, 'sci_fi_cobalt'),
+    colorMode: prefs.colorMode === 'dark' ? 'dark' : 'light',
+    themePresetId: clampStr(prefs.themePresetId, 80, 'ivory_gold_editorial'),
     fontTheme: clampStr(prefs.fontTheme, 40, 'modern'),
-    textScale: Math.max(0.75, Math.min(1.75, Number(prefs.textScale) || 1)),
+    textScale: Math.max(0.85, Math.min(2.0, Number(prefs.textScale) || 1)),
     speechRate: Math.max(0.5, Math.min(2.5, Number(prefs.speechRate) || 1)),
     dyslexiaFriendly: Boolean(prefs.dyslexiaFriendly),
     highContrast: Boolean(prefs.highContrast),
     simplifiedFocusMode: Boolean(prefs.simplifiedFocusMode),
     reducedMotion: Boolean(prefs.reducedMotion),
+    powerToolsEnabled: Boolean(prefs.powerToolsEnabled),
+    firstWinCompleted: Boolean(prefs.firstWinCompleted),
+    preferredLearningVibe,
     updatedAt: serverTimestamp(),
   };
 
@@ -3320,6 +3352,10 @@ export async function clearAllUserData(uid: string): Promise<void> {
     'mistakes',
     'studyShorts',
     'preferences',
+    'learningDna',
+    'knowledgeMaps',
+    'examPlans',
+    'studyBuddies',
   ] as const;
   try {
     const batch = writeBatch(db);
@@ -3336,3 +3372,693 @@ export async function clearAllUserData(uid: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
   }
 }
+
+const VALID_DNA_MODALITIES: AdaptiveDnaModality[] = [
+  'visual_3d',
+  'audio_story',
+  'shorts_feed',
+  'flashcards',
+  'socratic_ai',
+  'code_lab',
+  'sim_labs',
+  'teach_ai',
+];
+
+export function createDefaultAdaptiveDnaProfile(preferredStyle: LearnerStyle = 'visual'): AdaptiveDnaProfile {
+  const now = new Date().toISOString();
+  const emptyStats = (): AdaptiveDnaModalityStats => ({
+    attempts: 0,
+    wins: 0,
+    masteryScore: 60,
+    lastUsedAt: now,
+  });
+  return {
+    id: 'profile',
+    preferredStyle,
+    strongestModality: preferredStyle === 'auditory' ? 'audio_story' : preferredStyle === 'hands_on' ? 'sim_labs' : 'visual_3d',
+    modalities: {
+      visual_3d: emptyStats(),
+      audio_story: emptyStats(),
+      shorts_feed: emptyStats(),
+      flashcards: emptyStats(),
+      socratic_ai: emptyStats(),
+      code_lab: emptyStats(),
+      sim_labs: emptyStats(),
+      teach_ai: emptyStats(),
+    },
+    recentSignals: [],
+    updatedAt: now,
+  };
+}
+
+export async function loadAdaptiveDnaProfile(uid: string): Promise<AdaptiveDnaProfile> {
+  const path = `users/${uid}/learningDna/profile`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'learningDna', 'profile'));
+    if (!snap.exists()) return createDefaultAdaptiveDnaProfile();
+    const d = snap.data();
+    const base = createDefaultAdaptiveDnaProfile(
+      (d.preferredStyle as LearnerStyle) || 'visual',
+    );
+    const modRaw = (d.modalities || {}) as Record<string, Partial<AdaptiveDnaModalityStats>>;
+    for (const key of VALID_DNA_MODALITIES) {
+      if (modRaw[key]) {
+        base.modalities[key] = {
+          attempts: Math.max(0, Math.round(Number(modRaw[key].attempts) || 0)),
+          wins: Math.max(0, Math.round(Number(modRaw[key].wins) || 0)),
+          masteryScore: Math.max(0, Math.min(100, Math.round(Number(modRaw[key].masteryScore) || 60))),
+          lastUsedAt: String(modRaw[key].lastUsedAt || base.updatedAt),
+        };
+      }
+    }
+    if (VALID_DNA_MODALITIES.includes(d.strongestModality as AdaptiveDnaModality)) {
+      base.strongestModality = d.strongestModality as AdaptiveDnaModality;
+    }
+    base.recentSignals = Array.isArray(d.recentSignals) ? d.recentSignals.slice(0, 20) : [];
+    base.updatedAt = timestampToIso(d.updatedAt);
+    return base;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveAdaptiveDnaProfile(
+  uid: string,
+  profile: AdaptiveDnaProfile,
+): Promise<void> {
+  const path = `users/${uid}/learningDna/profile`;
+  const ref = doc(db, 'users', uid, 'learningDna', 'profile');
+  const sanitizedModalities: Record<string, AdaptiveDnaModalityStats> = {};
+  for (const key of VALID_DNA_MODALITIES) {
+    const s = profile.modalities[key];
+    sanitizedModalities[key] = {
+      attempts: Math.max(0, Math.min(50000, Math.round(Number(s?.attempts) || 0))),
+      wins: Math.max(0, Math.min(50000, Math.round(Number(s?.wins) || 0))),
+      masteryScore: Math.max(0, Math.min(100, Math.round(Number(s?.masteryScore) || 60))),
+      lastUsedAt: clampStr(s?.lastUsedAt, 64, new Date().toISOString()),
+    };
+  }
+  const payload = {
+    preferredStyle: profile.preferredStyle,
+    strongestModality: VALID_DNA_MODALITIES.includes(profile.strongestModality)
+      ? profile.strongestModality
+      : 'visual_3d',
+    modalities: sanitizedModalities,
+    recentSignals: (profile.recentSignals || []).slice(0, 20).map((sig) => ({
+      modality: VALID_DNA_MODALITIES.includes(sig.modality) ? sig.modality : 'flashcards',
+      topic: clampStr(sig.topic, 140, 'General Topic'),
+      correct: Boolean(sig.correct),
+      deltaPct: Math.max(-50, Math.min(50, Math.round(Number(sig.deltaPct) || 0))),
+      timestamp: clampStr(sig.timestamp, 64, new Date().toISOString()),
+    })),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existing = await getDoc(ref);
+    if (!existing.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadKnowledgeMaps(uid: string): Promise<UniversalKnowledgeMap[]> {
+  const path = `users/${uid}/knowledgeMaps`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'knowledgeMaps'),
+      where('ownerId', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(15),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        mapTitle: String(data.mapTitle || 'Universal Knowledge Map'),
+        synthesisInsight: String(data.synthesisInsight || ''),
+        nodes: Array.isArray(data.nodes) ? data.nodes : [],
+        edges: Array.isArray(data.edges) ? data.edges : [],
+        createdAt: timestampToIso(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveKnowledgeMapDoc(
+  uid: string,
+  map: Omit<UniversalKnowledgeMap, 'id' | 'createdAt'>,
+): Promise<string> {
+  const id = makeDocId('kmap');
+  const path = `users/${uid}/knowledgeMaps/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'knowledgeMaps', id), {
+      ownerId: uid,
+      mapTitle: clampStr(map.mapTitle, 180, 'Universal Knowledge Map'),
+      synthesisInsight: clampStr(map.synthesisInsight, 1200, ''),
+      nodes: (map.nodes || []).slice(0, 14).map((n) => ({
+        id: clampStr(n.id, 64, 'node'),
+        label: clampStr(n.label, 120, 'Concept'),
+        courseCode: clampStr(n.courseCode, 24, 'GEN-101'),
+        cluster: clampStr(n.cluster, 64, 'Core'),
+        masteryPct: Math.max(0, Math.min(100, Math.round(Number(n.masteryPct) || 50))),
+        summary: clampStr(n.summary, 400, ''),
+        recommendedTool: clampStr(n.recommendedTool, 24, 'quiz'),
+      })),
+      edges: (map.edges || []).slice(0, 20).map((e) => ({
+        fromId: clampStr(e.fromId, 64, 'node'),
+        toId: clampStr(e.toId, 64, 'node'),
+        relationship: clampStr(e.relationship, 80, 'connects to'),
+        whyItConnects: clampStr(e.whyItConnects, 320, ''),
+      })),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteKnowledgeMapDoc(uid: string, mapId: string): Promise<void> {
+  const path = `users/${uid}/knowledgeMaps/${mapId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'knowledgeMaps', mapId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function loadExamPlans(uid: string): Promise<EmergencyExamPlan[]> {
+  const path = `users/${uid}/examPlans`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'examPlans'),
+      where('ownerId', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(15),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        courseCode: String(data.courseCode || 'GEN-101'),
+        examTitle: String(data.examTitle || 'Exam Plan'),
+        hoursRemaining: Number(data.hoursRemaining || 6),
+        strategyHeadline: String(data.strategyHeadline || ''),
+        triageSummary: String(data.triageSummary || ''),
+        blocks: Array.isArray(data.blocks) ? data.blocks : [],
+        cheatSheetPoints: Array.isArray(data.cheatSheetPoints) ? data.cheatSheetPoints : [],
+        survivalQuestions: Array.isArray(data.survivalQuestions) ? data.survivalQuestions : [],
+        createdAt: timestampToIso(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveExamPlanDoc(
+  uid: string,
+  plan: Omit<EmergencyExamPlan, 'id' | 'createdAt'>,
+): Promise<string> {
+  const id = makeDocId('exam');
+  const path = `users/${uid}/examPlans/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'examPlans', id), {
+      ownerId: uid,
+      courseCode: clampStr(plan.courseCode, 24, 'GEN-101'),
+      examTitle: clampStr(plan.examTitle, 160, 'Upcoming Exam'),
+      hoursRemaining: Math.max(0.5, Math.min(168, Number(plan.hoursRemaining) || 6)),
+      strategyHeadline: clampStr(plan.strategyHeadline, 200, 'High-Yield Triage Plan'),
+      triageSummary: clampStr(plan.triageSummary, 1000, ''),
+      blocks: (plan.blocks || []).slice(0, 10).map((b, idx) => ({
+        step: Math.max(1, Math.round(Number(b.step) || idx + 1)),
+        title: clampStr(b.title, 160, `Block ${idx + 1}`),
+        minutes: Math.max(5, Math.min(240, Math.round(Number(b.minutes) || 20))),
+        priority: b.priority === 'High Yield' || b.priority === 'Verify' ? b.priority : 'Critical',
+        focusReason: clampStr(b.focusReason, 320, ''),
+        actionMode: clampStr(b.actionMode, 24, 'quiz'),
+        completed: Boolean(b.completed),
+      })),
+      cheatSheetPoints: (plan.cheatSheetPoints || []).slice(0, 12).map((s) => clampStr(s, 300, '')),
+      survivalQuestions: (plan.survivalQuestions || []).slice(0, 8).map((q) => ({
+        prompt: clampStr(q.prompt, 400, ''),
+        options: (q.options || []).slice(0, 5).map((o) => clampStr(o, 200, '')),
+        correctOptionIndex: Math.max(0, Math.min(4, Math.round(Number(q.correctOptionIndex) || 0))),
+        whyItShowsUpOnExams: clampStr(q.whyItShowsUpOnExams, 400, ''),
+      })),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteExamPlanDoc(uid: string, planId: string): Promise<void> {
+  const path = `users/${uid}/examPlans/${planId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'examPlans', planId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const VALID_MARKETPLACE_KINDS = new Set<MarketplaceItemKind>([
+  'study_deck',
+  'quiz',
+  'exam',
+  'model_3d',
+  'theme',
+  'template',
+  'simulation',
+  'roadmap',
+]);
+
+export async function loadMarketplaceItems(kind?: MarketplaceItemKind): Promise<MarketplaceItem[]> {
+  const path = 'marketplaceItems';
+  try {
+    const q = kind
+      ? query(
+          collection(db, 'marketplaceItems'),
+          where('published', '==', true),
+          where('kind', '==', kind),
+          orderBy('createdAt', 'desc'),
+          limit(40),
+        )
+      : query(
+          collection(db, 'marketplaceItems'),
+          where('published', '==', true),
+          orderBy('createdAt', 'desc'),
+          limit(40),
+        );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        creatorId: String(data.creatorId || ''),
+        creatorName: String(data.creatorName || 'Student Creator'),
+        title: String(data.title || 'Community Study Pack'),
+        description: String(data.description || ''),
+        kind: VALID_MARKETPLACE_KINDS.has(data.kind as MarketplaceItemKind)
+          ? (data.kind as MarketplaceItemKind)
+          : 'study_deck',
+        courseCode: String(data.courseCode || 'GEN-101'),
+        tags: Array.isArray(data.tags) ? data.tags.map(String).slice(0, 8) : [],
+        payloadJson: String(data.payloadJson || '{}'),
+        likesCount: Math.max(0, Math.round(Number(data.likesCount) || 0)),
+        importsCount: Math.max(0, Math.round(Number(data.importsCount) || 0)),
+        published: Boolean(data.published),
+        createdAt: timestampToIso(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function publishMarketplaceItemDoc(
+  uid: string,
+  creatorName: string,
+  item: {
+    title: string;
+    description: string;
+    kind: MarketplaceItemKind;
+    courseCode: string;
+    tags: string[];
+    payloadJson: string;
+  },
+): Promise<string> {
+  const id = makeDocId('mkt');
+  const path = `marketplaceItems/${id}`;
+  try {
+    await setDoc(doc(db, 'marketplaceItems', id), {
+      creatorId: uid,
+      creatorName: clampStr(creatorName, 80, 'StudyTrack Creator'),
+      title: clampStr(item.title, 140, 'Untitled Study Asset'),
+      description: clampStr(item.description, 600, ''),
+      kind: VALID_MARKETPLACE_KINDS.has(item.kind) ? item.kind : 'study_deck',
+      courseCode: clampStr(item.courseCode, 24, 'GEN-101'),
+      tags: (item.tags || []).slice(0, 6).map((t) => clampStr(t, 32, '')).filter(Boolean),
+      payloadJson: clampStr(item.payloadJson, 24000, '{}'),
+      likesCount: 0,
+      importsCount: 0,
+      published: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function incrementMarketplaceMetricDoc(
+  itemId: string,
+  metric: 'likesCount' | 'importsCount',
+): Promise<void> {
+  const path = `marketplaceItems/${itemId}`;
+  try {
+    await updateDoc(doc(db, 'marketplaceItems', itemId), {
+      [metric]: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMarketplaceItemDoc(itemId: string): Promise<void> {
+  const path = `marketplaceItems/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'marketplaceItems', itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================================
+// COMMUNITY Q&A FORUM
+// ============================================================================
+
+export async function loadCommunityQuestions(): Promise<CommunityQuestion[]> {
+  const path = 'communityQuestions';
+  try {
+    const q = query(
+      collection(db, 'communityQuestions'),
+      where('authorId', '>=', ''),
+      orderBy('authorId'),
+      limit(50),
+    );
+    const snap = await getDocs(q);
+    const rows = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        authorId: String(data.authorId || ''),
+        authorName: String(data.authorName || 'Student'),
+        courseCode: String(data.courseCode || 'GEN-101'),
+        title: String(data.title || 'Study Question'),
+        body: String(data.body || ''),
+        tags: Array.isArray(data.tags) ? data.tags.map(String).slice(0, 6) : [],
+        sourceUrl: String(data.sourceUrl || ''),
+        sourceVerified: Boolean(data.sourceVerified),
+        upvotes: Math.max(0, Math.round(Number(data.upvotes) || 0)),
+        upvotedBy: Array.isArray(data.upvotedBy) ? data.upvotedBy.map(String) : [],
+        answersCount: Math.max(0, Math.round(Number(data.answersCount) || 0)),
+        acceptedAnswerId: String(data.acceptedAnswerId || ''),
+        createdAt: timestampToIso(data.createdAt),
+      };
+    });
+    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createCommunityQuestionDoc(
+  uid: string,
+  authorName: string,
+  input: {
+    courseCode: string;
+    title: string;
+    body: string;
+    tags: string[];
+    sourceUrl?: string;
+    sourceVerified?: boolean;
+  },
+): Promise<string> {
+  const id = makeDocId('qna');
+  const path = `communityQuestions/${id}`;
+  try {
+    await setDoc(doc(db, 'communityQuestions', id), {
+      authorId: uid,
+      authorName: clampStr(authorName, 80, 'StudyTrack Student'),
+      courseCode: clampStr(input.courseCode, 24, 'GEN-101'),
+      title: clampStr(input.title, 200, 'Study Question'),
+      body: clampStr(input.body, 3000, 'Question details'),
+      tags: (input.tags || []).slice(0, 6).map((t) => clampStr(t, 32, '')).filter(Boolean),
+      sourceUrl: clampStr(input.sourceUrl, 400, ''),
+      sourceVerified: Boolean(input.sourceVerified),
+      upvotes: 0,
+      upvotedBy: [],
+      answersCount: 0,
+      acceptedAnswerId: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleQuestionUpvoteDoc(
+  questionId: string,
+  uid: string,
+  currentlyUpvoted: boolean,
+): Promise<void> {
+  const path = `communityQuestions/${questionId}`;
+  try {
+    await updateDoc(doc(db, 'communityQuestions', questionId), {
+      upvotes: increment(currentlyUpvoted ? -1 : 1),
+      upvotedBy: currentlyUpvoted ? arrayRemove(uid) : arrayUnion(uid),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCommunityQuestionDoc(questionId: string): Promise<void> {
+  const path = `communityQuestions/${questionId}`;
+  try {
+    await deleteDoc(doc(db, 'communityQuestions', questionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function loadQuestionAnswers(questionId: string): Promise<CommunityAnswer[]> {
+  const path = `communityQuestions/${questionId}/answers`;
+  try {
+    const q = query(
+      collection(db, 'communityQuestions', questionId, 'answers'),
+      where('questionId', '==', questionId),
+      orderBy('createdAt', 'asc'),
+      limit(60),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        questionId: String(data.questionId || questionId),
+        authorId: String(data.authorId || ''),
+        authorName: String(data.authorName || 'Peer'),
+        body: String(data.body || ''),
+        citationUrl: String(data.citationUrl || ''),
+        citationVerified: Boolean(data.citationVerified),
+        upvotes: Math.max(0, Math.round(Number(data.upvotes) || 0)),
+        upvotedBy: Array.isArray(data.upvotedBy) ? data.upvotedBy.map(String) : [],
+        isAccepted: Boolean(data.isAccepted),
+        createdAt: timestampToIso(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createCommunityAnswerDoc(
+  questionId: string,
+  uid: string,
+  authorName: string,
+  input: {
+    body: string;
+    citationUrl?: string;
+    citationVerified?: boolean;
+  },
+): Promise<string> {
+  const answerId = makeDocId('ans');
+  const path = `communityQuestions/${questionId}/answers/${answerId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'communityQuestions', questionId, 'answers', answerId), {
+      questionId,
+      authorId: uid,
+      authorName: clampStr(authorName, 80, 'StudyTrack Peer'),
+      body: clampStr(input.body, 3000, 'Answer'),
+      citationUrl: clampStr(input.citationUrl, 400, ''),
+      citationVerified: Boolean(input.citationVerified),
+      upvotes: 0,
+      upvotedBy: [],
+      isAccepted: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'communityQuestions', questionId), {
+      answersCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return answerId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleAnswerUpvoteDoc(
+  questionId: string,
+  answerId: string,
+  uid: string,
+  currentlyUpvoted: boolean,
+): Promise<void> {
+  const path = `communityQuestions/${questionId}/answers/${answerId}`;
+  try {
+    await updateDoc(doc(db, 'communityQuestions', questionId, 'answers', answerId), {
+      upvotes: increment(currentlyUpvoted ? -1 : 1),
+      upvotedBy: currentlyUpvoted ? arrayRemove(uid) : arrayUnion(uid),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function acceptCommunityAnswerDoc(
+  questionId: string,
+  answerId: string,
+  previousAcceptedId?: string,
+): Promise<void> {
+  const path = `communityQuestions/${questionId}`;
+  try {
+    const batch = writeBatch(db);
+    if (previousAcceptedId && previousAcceptedId !== answerId) {
+      batch.update(doc(db, 'communityQuestions', questionId, 'answers', previousAcceptedId), {
+        isAccepted: false,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    batch.update(doc(db, 'communityQuestions', questionId, 'answers', answerId), {
+      isAccepted: true,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'communityQuestions', questionId), {
+      acceptedAnswerId: answerId,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCommunityAnswerDoc(
+  questionId: string,
+  answerId: string,
+): Promise<void> {
+  const path = `communityQuestions/${questionId}/answers/${answerId}`;
+  try {
+    await deleteDoc(doc(db, 'communityQuestions', questionId, 'answers', answerId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================================
+// STUDY BUDDIES ROSTER
+// ============================================================================
+
+export async function loadStudyBuddies(uid: string): Promise<StudyBuddyContact[]> {
+  const path = `users/${uid}/studyBuddies`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'studyBuddies'),
+      where('ownerId', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(30),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        buddyName: String(data.buddyName || 'Study Buddy'),
+        buddyHandle: String(data.buddyHandle || 'Classmate'),
+        courseFocus: String(data.courseFocus || 'GEN-101'),
+        invitesSent: Math.max(0, Math.round(Number(data.invitesSent) || 0)),
+        lastDuelRoomId: String(data.lastDuelRoomId || ''),
+        createdAt: timestampToIso(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createStudyBuddyDoc(
+  uid: string,
+  input: { buddyName: string; buddyHandle: string; courseFocus: string },
+): Promise<string> {
+  const id = makeDocId('buddy');
+  const path = `users/${uid}/studyBuddies/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'studyBuddies', id), {
+      ownerId: uid,
+      buddyName: clampStr(input.buddyName, 80, 'Study Buddy'),
+      buddyHandle: clampStr(input.buddyHandle, 80, 'Classmate'),
+      courseFocus: clampStr(input.courseFocus, 24, 'GEN-101'),
+      invitesSent: 0,
+      lastDuelRoomId: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function incrementStudyBuddyInviteDoc(
+  uid: string,
+  buddyId: string,
+  roomId: string,
+): Promise<void> {
+  const path = `users/${uid}/studyBuddies/${buddyId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'studyBuddies', buddyId), {
+      invitesSent: increment(1),
+      lastDuelRoomId: clampStr(roomId, 64, ''),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteStudyBuddyDoc(uid: string, buddyId: string): Promise<void> {
+  const path = `users/${uid}/studyBuddies/${buddyId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'studyBuddies', buddyId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+

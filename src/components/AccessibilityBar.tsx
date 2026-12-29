@@ -91,6 +91,7 @@ export function AccessibilityBar({
     triggerVoiceInputForFocused,
     voiceTranscript,
     lastVoiceCommandFeedback,
+    applyAccessibilityProfile,
   } = useAccessibility();
 
   const [recording, setRecording] = useState(false);
@@ -266,10 +267,10 @@ export function AccessibilityBar({
     <>
       <section
         aria-label="Compact Quick Tools, Theme Studio, Voice Navigation, Guided Tour, and Accessibility Bar"
-        className={`border-b transition-colors relative z-20 ${
+        className={`hidden md:block border-b transition-colors relative z-20 ${
           colorMode === 'dark'
-            ? 'bg-slate-950/92 text-slate-100 border-cyan-500/20'
-            : 'bg-slate-900 text-slate-100 border-slate-800'
+            ? 'bg-slate-950/92 text-slate-100 border-amber-500/20'
+            : 'bg-[#F5EFE1]/95 text-stone-800 border-[#E5DAC1]'
         }`}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-xs">
@@ -278,21 +279,21 @@ export function AccessibilityBar({
             <Tooltip
               placement="bottom"
               title="Color Theme (Alt+D)"
-              content="Switch instantly between dark mode and crisp daylight light mode."
+              content="Switch instantly between dark mode and crisp Warm Ivory daylight mode."
             >
               <button
                 type="button"
                 onClick={toggleColorMode}
                 aria-pressed={colorMode === 'dark'}
                 aria-label={`Switch to ${colorMode === 'dark' ? 'Light' : 'Dark'} mode (Alt+D)`}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium transition-colors border whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-colors border whitespace-nowrap shrink-0 ${
                   colorMode === 'dark'
-                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40 hover:bg-cyan-500/30'
-                    : 'bg-amber-400 text-slate-950 border-amber-300 hover:bg-amber-300'
+                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/40 hover:bg-amber-500/30'
+                    : 'bg-white/90 text-stone-800 border-[#DDD0B3] hover:bg-amber-50'
                 }`}
               >
-                {colorMode === 'dark' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{colorMode === 'dark' ? 'Dark' : 'Light'}</span>
+                {colorMode === 'dark' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5 text-amber-700" />}
+                <span>{colorMode === 'dark' ? 'Dark' : 'Ivory'}</span>
               </button>
             </Tooltip>
 
@@ -307,13 +308,15 @@ export function AccessibilityBar({
                 onClick={() => setThemeEditorOpen(!themeEditorOpen)}
                 aria-pressed={themeEditorOpen}
                 aria-label="Open Theme and WCAG Color Studio"
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors border whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-colors border whitespace-nowrap shrink-0 ${
                   themeEditorOpen
-                    ? 'bg-cyan-500 text-slate-950 border-cyan-300'
-                    : 'bg-gradient-to-r from-cyan-500/20 via-indigo-500/20 to-amber-500/20 text-cyan-100 border-cyan-400/40 hover:border-amber-300/70'
+                    ? 'bg-amber-600 text-white border-amber-700'
+                    : colorMode === 'dark'
+                      ? 'bg-amber-500/15 text-amber-200 border-amber-400/35 hover:border-amber-300/70'
+                      : 'bg-white/90 text-stone-800 border-[#DDD0B3] hover:border-amber-600/60'
                 }`}
               >
-                <AppIcon slot="theme" className="w-3.5 h-3.5" />
+                <AppIcon slot="theme" className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
                 <span>Theme</span>
               </button>
             </Tooltip>
@@ -328,7 +331,11 @@ export function AccessibilityBar({
                   type="button"
                   onClick={onStartTour}
                   aria-label="Start interactive guided user tour"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 hover:bg-emerald-500/30 transition-colors whitespace-nowrap shrink-0"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                    colorMode === 'dark'
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/30'
+                      : 'bg-white/90 text-emerald-800 border-[#DDD0B3] hover:bg-emerald-50'
+                  }`}
                 >
                   <Compass className="w-3.5 h-3.5" />
                   <span>Tour</span>
@@ -352,15 +359,16 @@ export function AccessibilityBar({
                     : 'Turn on hands-free voice navigation (Alt+N)'
                 }
                 disabled={!voiceNavSupported}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold border transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
                   voiceNavEnabled
-                    ? 'bg-emerald-400 text-slate-950 border-emerald-200'
-                    : 'bg-slate-800/90 text-slate-200 border-slate-700 hover:bg-slate-700'
+                    ? 'bg-emerald-600 text-white border-emerald-700'
+                    : colorMode === 'dark'
+                      ? 'bg-slate-800/90 text-slate-200 border-slate-700 hover:bg-slate-700'
+                      : 'bg-white/90 text-stone-700 border-[#DDD0B3] hover:bg-stone-100'
                 }`}
               >
                 <Navigation className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{voiceNavEnabled ? 'Voice Nav: On' : 'Voice Nav'}</span>
-                <span className="sm:hidden">{voiceNavEnabled ? 'Listening' : 'Voice'}</span>
+                <span>{voiceNavEnabled ? 'Voice Nav: On' : 'Voice Nav'}</span>
               </button>
             </Tooltip>
           </div>
@@ -394,10 +402,10 @@ export function AccessibilityBar({
                   disabled={transcribing}
                   aria-pressed={recording}
                   aria-label="Record a voice note directly into Smart Notes (Alt+V)"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-colors whitespace-nowrap shrink-0 ${
                     recording
                       ? 'bg-red-600 text-white hover:bg-red-500'
-                      : 'bg-blue-600 text-white hover:bg-blue-500'
+                      : 'bg-stone-900 text-[#FAF7F0] hover:bg-stone-800 dark:bg-amber-500 dark:text-stone-950'
                   }`}
                 >
                   {transcribing ? (
@@ -407,7 +415,7 @@ export function AccessibilityBar({
                   ) : (
                     <Mic className="w-3.5 h-3.5" />
                   )}
-                  <span className="hidden sm:inline">
+                  <span>
                     {transcribing
                       ? 'Saving...'
                       : recording
@@ -431,16 +439,18 @@ export function AccessibilityBar({
                   onClick={() => setToolsMenuOpen((v) => !v)}
                   aria-expanded={toolsMenuOpen}
                   aria-label="Open Accessibility, Text Size, and Voice Tools menu"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium border transition-colors whitespace-nowrap shrink-0 ${
                     toolsMenuOpen || activeA11yCount > 0
-                      ? 'bg-slate-800 text-cyan-200 border-cyan-400/50'
-                      : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                      ? 'bg-amber-100 text-stone-900 border-amber-500/60 dark:bg-slate-800 dark:text-amber-200 dark:border-amber-400/50'
+                      : colorMode === 'dark'
+                        ? 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                        : 'bg-white/90 text-stone-800 border-[#DDD0B3] hover:bg-stone-100'
                   }`}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>Tools</span>
                   {activeA11yCount > 0 && (
-                    <span className="ml-0.5 text-[10px] font-mono text-cyan-300 tabular-nums">
+                    <span className="ml-0.5 text-[10px] font-mono text-amber-800 dark:text-amber-300 tabular-nums">
                       ({activeA11yCount})
                     </span>
                   )}
@@ -468,6 +478,36 @@ export function AccessibilityBar({
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
+                  </div>
+
+                  {/* 1-Click Accessibility Profiles */}
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      1-Click Quick Profiles
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => applyAccessibilityProfile('easy_read')}
+                        className="px-2 py-2 rounded-lg text-[11px] font-semibold bg-slate-900 border border-slate-700 hover:border-cyan-400 text-slate-100 text-center"
+                      >
+                        Easy-Read
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyAccessibilityProfile('hands_free')}
+                        className="px-2 py-2 rounded-lg text-[11px] font-semibold bg-slate-900 border border-slate-700 hover:border-cyan-400 text-slate-100 text-center"
+                      >
+                        Hands-Free
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyAccessibilityProfile('high_visibility')}
+                        className="px-2 py-2 rounded-lg text-[11px] font-semibold bg-slate-900 border border-slate-700 hover:border-cyan-400 text-slate-100 text-center"
+                      >
+                        High Contrast+
+                      </button>
+                    </div>
                   </div>
 
                   {/* Adjustable Text Size Slider */}
@@ -507,7 +547,7 @@ export function AccessibilityBar({
                     <input
                       type="range"
                       min={85}
-                      max={150}
+                      max={200}
                       step={5}
                       value={Math.round(textScale * 100)}
                       onChange={(e) => setTextScale(Number(e.target.value) / 100)}
@@ -842,7 +882,7 @@ export function AccessibilityBar({
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
                 <span>Switch top navigation tabs</span>
                 <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
-                  Alt + 1 .. 7
+                  Alt + 1 .. 4
                 </kbd>
               </li>
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
@@ -858,7 +898,7 @@ export function AccessibilityBar({
                 </kbd>
               </li>
               <li className="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-1.5">
-                <span>Increase / Decrease Text Size (85%–150%)</span>
+                <span>Increase / Decrease Text Size (85%–200%)</span>
                 <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded font-mono text-xs shrink-0">
                   Alt + + / -
                 </kbd>

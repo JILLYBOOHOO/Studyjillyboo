@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, AudioLines, CheckCircle2, Compass, ExternalLink, Flame, GitBranch, Globe, Headphones, HelpCircle, Lightbulb, Loader2, MessageSquare, Mic, RotateCcw, Send, Sigma, Sliders, Square, Trash2, Users, Zap } from 'lucide-react';
+import { BookOpen, AudioLines, Camera, CheckCircle2, Compass, Dna, ExternalLink, Flame, GitBranch, Globe, GraduationCap, Headphones, HelpCircle, Lightbulb, Loader2, MessageSquare, Mic, Network, RotateCcw, Send, Sigma, Sliders, Square, Store, Trash2, Users, Zap, AlarmClock } from 'lucide-react';
+import { AdaptiveLearningDnaPanel } from './AdaptiveLearningDnaPanel';
 import { AudioStoryCoachPanel } from './AudioStoryCoachPanel';
 import { BossRushPanel } from './BossRushPanel';
+import { CommunityQnaPanel } from './CommunityQnaPanel';
+import { EmergencyExamPanel } from './EmergencyExamPanel';
 import { InteractiveQuizPanel } from './InteractiveQuizPanel';
+import { LearningMarketplacePanel } from './LearningMarketplacePanel';
+import { LiveCameraTutorPanel } from './LiveCameraTutorPanel';
 import { LiveDuelsPanel } from './LiveDuelsPanel';
 import { LiveVoiceTutorPanel } from './LiveVoiceTutorPanel';
 import { LATEX_SNIPPETS, MathText, containsLatex } from './MathText';
@@ -11,14 +16,19 @@ import { NotebookLMStudioPanel } from './NotebookLMStudioPanel';
 import { QuizletStudyStudio } from './QuizletStudyStudio';
 import { StudyRoadmapPanel } from './StudyRoadmapPanel';
 import { StudyShortsFeed } from './StudyShortsFeed';
+import { TeachAiPanel } from './TeachAiPanel';
+import { UniversalKnowledgeMapPanel } from './UniversalKnowledgeMapPanel';
 import { safeFetchJson } from '../lib/safeFetchJson';
 import type {
+  AdaptiveDnaModality,
+  AdaptiveDnaProfile,
   AudioLessonPersona,
   AudioLessonTurn,
   AudioLessonVoice,
   Course,
   DevResourceItem,
   EmailMessageSummary,
+  EmergencyExamPlan,
   InteractiveQuiz,
   LearnerStyle,
   LectureAnalysis,
@@ -40,6 +50,7 @@ import type {
   TutorMode,
   TutorThread,
   TutorWebSource,
+  UniversalKnowledgeMap,
   UserStudyPreferences,
   VoiceLessonSession,
 } from '../types';
@@ -56,7 +67,14 @@ export type TutorSubTab =
   | 'studio'
   | 'mistakes'
   | 'bossrush'
-  | 'duels';
+  | 'duels'
+  | 'dna'
+  | 'kmap'
+  | 'teachai'
+  | 'examsos'
+  | 'camera'
+  | 'marketplace'
+  | 'community_qna';
 
 const CHAT_PERSONA_PRESETS = [
   {
@@ -194,10 +212,23 @@ interface TutorViewProps {
   ) => Promise<void>;
   onDeleteMistake: (mistakeId: string) => Promise<void>;
   savedStudyShorts: StudyShortItem[];
-  onSaveStudyShorts: (shorts: StudyShortItem[]) => Promise<string[]>;
+  onSaveStudyShorts: (
+    shorts: Array<Omit<StudyShortItem, 'id' | 'createdAt'> & { id?: string; createdAt?: string }>,
+  ) => Promise<string[]>;
   onDeleteStudyShort: (shortId: string) => Promise<void>;
   userPreferences: UserStudyPreferences;
   onUpdateUserPreferences: (partial: Partial<UserStudyPreferences>) => void;
+  dnaProfile: AdaptiveDnaProfile;
+  onChangeDnaStyle: (style: LearnerStyle) => void;
+  onRecordDnaSignal: (modality: AdaptiveDnaModality, topic: string, correct: boolean) => void;
+  knowledgeMaps: UniversalKnowledgeMap[];
+  onSaveKnowledgeMap: (map: Omit<UniversalKnowledgeMap, 'id' | 'createdAt'>) => Promise<string>;
+  onDeleteKnowledgeMap: (mapId: string) => Promise<void>;
+  examPlans: EmergencyExamPlan[];
+  onSaveExamPlan: (plan: Omit<EmergencyExamPlan, 'id' | 'createdAt'>) => Promise<string>;
+  onDeleteExamPlan: (planId: string) => Promise<void>;
+  onOpenSimLabs?: () => void;
+  hideSubTabBar?: boolean;
 }
 
 export function TutorView({
@@ -257,6 +288,17 @@ export function TutorView({
   onDeleteStudyShort,
   userPreferences,
   onUpdateUserPreferences,
+  dnaProfile,
+  onChangeDnaStyle,
+  onRecordDnaSignal,
+  knowledgeMaps,
+  onSaveKnowledgeMap,
+  onDeleteKnowledgeMap,
+  examPlans,
+  onSaveExamPlan,
+  onDeleteExamPlan,
+  onOpenSimLabs,
+  hideSubTabBar = false,
 }: TutorViewProps) {
   const [courseFilter, setCourseFilter] = useState('ALL');
   const [qaInput, setQaInput] = useState('');
@@ -574,6 +616,7 @@ export function TutorView({
   return (
     <div className="space-y-6">
       {/* Header + Sub-Mode Switcher */}
+      {!hideSubTabBar && (
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">
@@ -726,9 +769,94 @@ export function TutorView({
               <Users className="w-3.5 h-3.5 text-cyan-500" />
               Live Duels &amp; Decks
             </button>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('dna')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeSubTab === 'dna'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Dna className="w-3.5 h-3.5 text-indigo-500" />
+              Learning DNA
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('kmap')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeSubTab === 'kmap'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Network className="w-3.5 h-3.5 text-cyan-500" />
+              Knowledge Map
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('teachai')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeSubTab === 'teachai'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5 text-rose-500" />
+              Teach AI
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('examsos')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeSubTab === 'examsos'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <AlarmClock className="w-3.5 h-3.5 text-amber-500" />
+              Exam SOS
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('camera')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeSubTab === 'camera'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5 text-emerald-500" />
+              Camera Tutor
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('marketplace')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeSubTab === 'marketplace'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Store className="w-3.5 h-3.5 text-purple-500" />
+              Share Quizzes &amp; Decks
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('community_qna')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeSubTab === 'community_qna'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-teal-500" />
+              Community Q&amp;A
+            </button>
           </div>
         </div>
       </div>
+      )}
 
       {/* TAB -1: TikTok / YouTube Shorts Vertical Study Feed */}
       {activeSubTab === 'shorts' && (
@@ -1662,6 +1790,131 @@ export function TutorView({
             });
             onChangeSubTab('studysets');
           }}
+          onLogStudyActivity={(source, label, xp) => onLogStudyActivity(source, label, xp)}
+        />
+      )}
+
+      {/* TAB 8: Adaptive Learning DNA */}
+      {activeSubTab === 'dna' && (
+        <AdaptiveLearningDnaPanel
+          profile={dnaProfile}
+          onChangePreferredStyle={onChangeDnaStyle}
+          onLaunchModality={(mod) => {
+            if (mod === 'visual_3d' || mod === 'code_lab') {
+              onOpenVisualLab?.();
+            } else if (mod === 'sim_labs') {
+              onOpenSimLabs?.();
+            } else if (mod === 'audio_story') {
+              onChangeSubTab('audio');
+            } else if (mod === 'shorts_feed') {
+              onChangeSubTab('shorts');
+            } else if (mod === 'flashcards') {
+              onChangeSubTab('studysets');
+            } else if (mod === 'teach_ai') {
+              onChangeSubTab('teachai');
+            } else {
+              onChangeSubTab('socratic');
+            }
+          }}
+        />
+      )}
+
+      {/* TAB 9: Universal Knowledge Map */}
+      {activeSubTab === 'kmap' && (
+        <UniversalKnowledgeMapPanel
+          courses={courses}
+          lectures={lectures}
+          modules={modules}
+          mistakes={mistakes}
+          savedMaps={knowledgeMaps}
+          onSaveMap={onSaveKnowledgeMap}
+          onDeleteMap={onDeleteKnowledgeMap}
+          onLaunchNodeTool={(tool, node) => {
+            if (tool === '3d' || tool === 'code') {
+              onOpenVisualLab?.();
+            } else if (tool === 'sim_lab') {
+              onOpenSimLabs?.();
+            } else if (tool === 'audio') {
+              onChangeSubTab('audio');
+            } else if (tool === 'teach_ai') {
+              onChangeSubTab('teachai');
+            } else {
+              handleLaunchCoachFromQuiz(node.courseCode, node.label);
+            }
+          }}
+        />
+      )}
+
+      {/* TAB 10: Teach the AI (Feynman Mode) */}
+      {activeSubTab === 'teachai' && (
+        <TeachAiPanel
+          courses={courses}
+          onSaveSmartNote={onSaveSmartNote}
+          onRecordDnaSignal={onRecordDnaSignal}
+        />
+      )}
+
+      {/* TAB 11: Emergency Exam Mode */}
+      {activeSubTab === 'examsos' && (
+        <EmergencyExamPanel
+          courses={courses}
+          mistakes={mistakes}
+          savedPlans={examPlans}
+          onSavePlan={onSaveExamPlan}
+          onDeletePlan={onDeleteExamPlan}
+          onRecordDnaSignal={onRecordDnaSignal}
+          onLaunchActionMode={(mode, code, topic) => {
+            if (mode === 'sim_lab') {
+              onOpenSimLabs?.();
+            } else if (mode === 'code') {
+              onOpenVisualLab?.();
+            } else if (mode === 'flashcards') {
+              onChangeSubTab('studysets');
+            } else if (mode === 'audio') {
+              onChangeSubTab('audio');
+            } else if (mode === 'teach_ai') {
+              onChangeSubTab('teachai');
+            } else {
+              setCourseFilter(code || 'ALL');
+              setStudioQuizRequest({ courseCode: code || 'ALL', topicFocus: topic });
+              onChangeSubTab('quiz');
+            }
+          }}
+        />
+      )}
+
+      {/* TAB 12: Live Camera Tutor */}
+      {activeSubTab === 'camera' && (
+        <LiveCameraTutorPanel
+          courses={courses}
+          onSaveSmartNote={onSaveSmartNote}
+        />
+      )}
+
+      {/* TAB 13: Learning Marketplace */}
+      {activeSubTab === 'marketplace' && (
+        <LearningMarketplacePanel
+          uid={uid}
+          studentName={studentName}
+          courses={courses}
+          studySets={studySets}
+          quizzes={quizzes}
+          onImportStudySet={onCreateStudySet}
+          onImportQuiz={onCreateQuiz}
+          onOpenQuizTab={() => onChangeSubTab('quiz')}
+          onImportSmartNote={onSaveSmartNote}
+          onImport3DPrompt={() => onOpenVisualLab?.()}
+          onImportSimulationTab={() => onOpenSimLabs?.()}
+        />
+      )}
+
+      {/* TAB 14: Community Peer Q&A */}
+      {activeSubTab === 'community_qna' && (
+        <CommunityQnaPanel
+          uid={uid}
+          studentName={studentName}
+          courses={courses}
+          onSaveSmartNote={onSaveSmartNote}
           onLogStudyActivity={(source, label, xp) => onLogStudyActivity(source, label, xp)}
         />
       )}

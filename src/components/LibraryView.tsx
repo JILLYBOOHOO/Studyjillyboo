@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { DevResourceLibraryPanel } from './DevResourceLibraryPanel';
 import { ExtensionHubPanel } from './ExtensionHubPanel';
+import { KnowledgeDatabasePanel } from './KnowledgeDatabasePanel';
+import { MasteryLibraryStudio } from './MasteryLibraryStudio';
 import { MathText } from './MathText';
 import { PdfAnnotatorPanel } from './PdfAnnotatorPanel';
 import { SmartNotebookPanel } from './SmartNotebookPanel';
@@ -71,6 +73,7 @@ export type LibrarySelection =
 
 export type LibrarySubTab =
   | 'materials'
+  | 'academy'
   | 'resources'
   | 'video'
   | 'snip'
@@ -133,6 +136,8 @@ interface LibraryViewProps {
   onStartCoachWithMaterial: (courseCode: string, materialId: string, topicFocus: string) => void;
   onStartQuizWithMaterial: (courseCode: string, materialId: string, topicFocus: string) => void;
   onOpenMasteryRoadmap?: () => void;
+  onRecordPracticeXp?: (source: 'library' | 'tutor', label: string, xp: number) => void;
+  powerToolsEnabled?: boolean;
 }
 
 export function LibraryView({
@@ -172,6 +177,8 @@ export function LibraryView({
   onStartCoachWithMaterial,
   onStartQuizWithMaterial,
   onOpenMasteryRoadmap,
+  onRecordPracticeXp,
+  powerToolsEnabled = false,
 }: LibraryViewProps) {
   const [uploadKind, setUploadKind] = useState<'lecture' | 'module' | 'screenshot'>('lecture');
   const [courseChoice, setCourseChoice] = useState('AUTO');
@@ -201,6 +208,7 @@ export function LibraryView({
   const [editKeywords, setEditKeywords] = useState('');
   const [savingOrg, setSavingOrg] = useState(false);
   const [moduleViewMode, setModuleViewMode] = useState<'document' | 'breakdown'>('breakdown');
+  const [resourceMode, setResourceMode] = useState<'knowledge' | 'dev'>('knowledge');
 
   // Voice Memo MediaRecorder + Web Audio & Speech visualization state
   const [voiceState, setVoiceState] = useState<'idle' | 'recording' | 'transcribing'>('idle');
@@ -882,6 +890,17 @@ export function LibraryView({
             </button>
             <button
               type="button"
+              onClick={() => setLibrarySubTab('academy')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                librarySubTab === 'academy'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Knowledge &amp; Mastery Library
+            </button>
+            <button
+              type="button"
               onClick={() => setLibrarySubTab('resources')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 librarySubTab === 'resources'
@@ -889,7 +908,7 @@ export function LibraryView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Dev &amp; AI Resources
+              Databases &amp; Scholarships
             </button>
             <button
               type="button"
@@ -924,17 +943,19 @@ export function LibraryView({
             >
               Smart Notebook ({notes.length})
             </button>
-            <button
-              type="button"
-              onClick={() => setLibrarySubTab('extension')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                librarySubTab === 'extension'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Chrome Extension
-            </button>
+            {(powerToolsEnabled || librarySubTab === 'extension') && (
+              <button
+                type="button"
+                onClick={() => setLibrarySubTab('extension')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  librarySubTab === 'extension'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Chrome Extension
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1011,16 +1032,44 @@ export function LibraryView({
         />
       )}
 
+      {librarySubTab === 'academy' && (
+        <MasteryLibraryStudio
+          courses={courses}
+          onSaveSmartNote={onSaveNote}
+          onListenToTopic={onListenInAudioCoach}
+          onStartQuizTopic={onStartQuizWithMaterial}
+          onRecordPracticeXp={onRecordPracticeXp}
+        />
+      )}
+
       {librarySubTab === 'resources' && (
         <div className="space-y-4">
-          {onOpenMasteryRoadmap && (
-            <div className="rounded-xl border border-indigo-200 dark:border-cyan-500/30 bg-indigo-50/70 dark:bg-slate-900/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-slate-700 dark:text-slate-200">
-                <span className="font-bold text-slate-900 dark:text-white">
-                  Need verified resources for a syllabus or topic?
-                </span>{' '}
-                Generate a Mastery Roadmap to auto-curate reputable links directly into this Library.
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2">
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setResourceMode('knowledge')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  resourceMode === 'knowledge'
+                    ? 'bg-blue-700 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                Medical / Academic DB &amp; .gov Scholarships
+              </button>
+              <button
+                type="button"
+                onClick={() => setResourceMode('dev')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  resourceMode === 'dev'
+                    ? 'bg-blue-700 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                Dev &amp; AI Resource Directory
+              </button>
+            </div>
+            {onOpenMasteryRoadmap && (
               <button
                 type="button"
                 onClick={onOpenMasteryRoadmap}
@@ -1028,16 +1077,28 @@ export function LibraryView({
               >
                 Open Mastery Roadmap Builder
               </button>
-            </div>
+            )}
+          </div>
+
+          {resourceMode === 'knowledge' ? (
+            <KnowledgeDatabasePanel
+              courses={courses}
+              initialQuery={initialResourceQuery}
+              onSaveSmartNote={onSaveNote}
+              onListenToTopic={onListenInAudioCoach}
+              onStartQuizTopic={onStartQuizWithMaterial}
+              onAskTutorTopic={onAskChatbotWithContext}
+            />
+          ) : (
+            <DevResourceLibraryPanel
+              userResources={devResources}
+              initialSearchQuery={initialResourceQuery}
+              onCreateResource={onCreateDevResource}
+              onDeleteResource={onDeleteDevResource}
+              onSaveSmartNote={onSaveNote}
+              onListenToTopic={onListenInAudioCoach}
+            />
           )}
-          <DevResourceLibraryPanel
-            userResources={devResources}
-            initialSearchQuery={initialResourceQuery}
-            onCreateResource={onCreateDevResource}
-            onDeleteResource={onDeleteDevResource}
-            onSaveSmartNote={onSaveNote}
-            onListenToTopic={onListenInAudioCoach}
-          />
         </div>
       )}
 

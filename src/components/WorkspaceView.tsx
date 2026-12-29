@@ -67,6 +67,7 @@ interface WorkspaceViewProps {
   ) => Promise<void>;
   onSaveModuleFromDoc: (guide: Omit<ModuleGuide, 'id' | 'createdAt'>) => Promise<string>;
   onOpenLibraryModule: (moduleId: string) => void;
+  hideIntegrationsTab?: boolean;
 }
 
 interface PendingConfirmState {
@@ -127,6 +128,7 @@ export function WorkspaceView({
   onUpdateTaskSchedule,
   onSaveModuleFromDoc,
   onOpenLibraryModule,
+  hideIntegrationsTab = false,
 }: WorkspaceViewProps) {
   const [connecting, setConnecting] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
@@ -577,18 +579,20 @@ export function WorkspaceView({
               <FileText className="w-3.5 h-3.5" />
               Google Docs
             </button>
-            <button
-              type="button"
-              onClick={() => onChangeSubTab('integrations')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                subTab === 'integrations'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Plug className="w-3.5 h-3.5" />
-              AI &amp; Apps
-            </button>
+            {!hideIntegrationsTab && (
+              <button
+                type="button"
+                onClick={() => onChangeSubTab('integrations')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  subTab === 'integrations'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Plug className="w-3.5 h-3.5" />
+                AI &amp; Apps
+              </button>
+            )}
           </div>
         </div>
       </div>

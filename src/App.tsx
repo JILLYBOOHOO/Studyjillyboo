@@ -3,18 +3,25 @@ import gsap from 'gsap';
 import type { User } from 'firebase/auth';
 import {
   AlertCircle,
+  Bell,
   Compass,
   ExternalLink,
-  LayoutGrid,
+  FileUp,
   Loader2,
   LogOut,
+  Menu,
+  Moon,
+  Palette,
   Plus,
   RefreshCw,
+  Search,
+  Settings,
   Smartphone,
+  Sun,
   Trophy,
   X,
 } from 'lucide-react';
-import { AppIcon } from './lib/customIcons';
+import { AppIcon, type EditableIconSlot } from './lib/customIcons';
 import {
   loadSessionCheckpoint,
   restoreDraftsForTab,
@@ -26,9 +33,11 @@ import {
 import { AccessibilityBar } from './components/AccessibilityBar';
 import { AccessibilityProvider, useAccessibility } from './components/AccessibilityContext';
 import { AddTaskModal } from './components/AddTaskModal';
-import { ClassworkView } from './components/ClassworkView';
+import { AppSettingsModal } from './components/AppSettingsModal';
 import { DEFAULT_CLASS_QUERY } from './components/EmailView';
+import { DropAnythingModal } from './components/DropAnythingModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FirstWinOnboardingModal } from './components/FirstWinOnboardingModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import {
   GuidedTourOverlay,
@@ -41,21 +50,23 @@ import {
   type LibrarySubTab,
   LibraryView,
 } from './components/LibraryView';
-import { MeetingAssistantView } from './components/MeetingAssistantView';
 import { OverviewView } from './components/OverviewView';
 import { SafeImage } from './components/SafeImage';
+import { ScheduleHubView, type ScheduleSection } from './components/ScheduleHubView';
 import { SciFiCursor } from './components/SciFiCursor';
+import { StudyHubView, type StudyPillar } from './components/StudyHubView';
 import { ThemeBackgroundLayer } from './components/ThemeBackgroundLayer';
 import { ThemeEditorModal } from './components/ThemeEditorModal';
-import { type TutorSubTab, TutorView } from './components/TutorView';
-import { VisualLabView } from './components/VisualLabView';
-import { type WorkspaceSubTab, WorkspaceView } from './components/WorkspaceView';
+import { type TutorSubTab } from './components/TutorView';
+import { type LabSection } from './components/VisualLabView';
+import { type WorkspaceSubTab } from './components/WorkspaceView';
 
 const PROGRAM_LABEL = 'Associate Degree in Artificial Intelligence';
 import {
   clearAllUserData,
   clearTutorThreadDoc,
   createCourseDoc,
+  createDefaultAdaptiveDnaProfile,
   createDevResourceDoc,
   createLectureDoc,
   createMeetingDoc,
@@ -72,6 +83,8 @@ import {
   createVoiceLessonDoc,
   deleteCourseDoc,
   deleteDevResourceDoc,
+  deleteExamPlanDoc,
+  deleteKnowledgeMapDoc,
   deleteLectureDoc,
   deleteMeetingDoc,
   deleteMistakeDoc,
@@ -85,6 +98,12 @@ import {
   deleteTaskDoc,
   deleteVoiceLessonDoc,
   ensureUserProfileAndSeed,
+  loadAdaptiveDnaProfile,
+  loadExamPlans,
+  loadKnowledgeMaps,
+  saveAdaptiveDnaProfile,
+  saveExamPlanDoc,
+  saveKnowledgeMapDoc,
   saveTutorThreadMessagesDoc,
   seedStarterWorkspace,
   subscribeWorkspace,
@@ -124,15 +143,20 @@ import {
   logout,
 } from './lib/googleAuth';
 import type {
+  AdaptiveDnaModality,
+  AdaptiveDnaProfile,
   CatchUpSprint,
   ClassworkItem,
   ClassworkStatus,
   Course,
   DevResourceItem,
   EmailMessageSummary,
+  EmergencyExamPlan,
   GamificationActivitySource,
   GamificationProfile,
+  IngestedLearningBundle,
   InteractiveQuiz,
+  LearnerStyle,
   LectureAnalysis,
   LinkedMaterialRef,
   MeetingRecord,
@@ -148,6 +172,7 @@ import type {
   StudyShortItem,
   TutorCitation,
   TutorThread,
+  UniversalKnowledgeMap,
   UserStudyPreferences,
   VoiceLessonSession,
 } from './types';
@@ -158,43 +183,37 @@ import {
   serializePrefsComparable,
 } from './lib/userPreferences';
 
-type ActiveTab = 'overview' | 'classwork' | 'library' | 'tutor' | 'studio' | 'meetings' | 'workspace';
+type ActiveTab = 'overview' | 'study' | 'library' | 'schedule';
 
-const NAV_ITEMS: Array<{ id: ActiveTab; label: string; tip: string }> = [
+const NAV_ITEMS: Array<{
+  id: ActiveTab;
+  iconSlot: EditableIconSlot;
+  label: string;
+  tip: string;
+}> = [
   {
     id: 'overview',
-    label: 'Overview',
-    tip: 'Compact HUD dashboard, Quick Search, Radial Quick Actions & Catch-Up Sprint.',
+    iconSlot: 'overview',
+    label: 'Home',
+    tip: "Today's Focus, Quick Launch tools, Streak, Mastery & Catch-Up Sprint.",
   },
   {
-    id: 'classwork',
-    label: 'Classwork',
-    tip: 'Track every assignment, deadline, lab, and catch-up priority by course.',
+    id: 'study',
+    iconSlot: 'tutor',
+    label: 'Study',
+    tip: 'Shorts, Practice Quizzes, Flashcards, AI Tutor, 3D & Code Labs, and Roadmaps.',
   },
   {
     id: 'library',
+    iconSlot: 'library',
     label: 'Library',
-    tip: 'Zoom recordings, module guides, PDFs, Smart Notes & Chrome Extension clips.',
+    tip: 'Zoom recordings, module guides, PDFs, Smart Notes & Dev Resources.',
   },
   {
-    id: 'tutor',
-    label: 'Tutor',
-    tip: 'Flashcards, Spaced Repetition, Live Voice Typing, Mastery Coach & Smart Quizzes.',
-  },
-  {
-    id: 'studio',
-    label: 'Visual Lab',
-    tip: 'Explodable 3D Digital Twin models, auto mind maps & visual study posters.',
-  },
-  {
-    id: 'meetings',
-    label: 'Meetings',
-    tip: 'Live meeting listener, slide screenshot carousel, teacher chat & action items.',
-  },
-  {
-    id: 'workspace',
-    label: 'Workspace',
-    tip: 'Weekly drag-and-drop Calendar Schedule plus Gmail, Calendar & Google Docs sync.',
+    id: 'schedule',
+    iconSlot: 'workspace',
+    label: 'Schedule',
+    tip: 'Classwork tasks, Calendar & Google Sync, and Live Meetings.',
   },
 ];
 
@@ -208,10 +227,12 @@ function StudyTrackWorkspace() {
     talkBackEnabled,
     highContrast,
     colorMode,
+    toggleColorMode,
     themeConfig,
     textScale,
     speechRate,
     reducedMotion,
+    setThemeEditorOpen,
     hydrateAccessibilityPreferences,
     registerVoiceActions,
   } = useAccessibility();
@@ -224,11 +245,21 @@ function StudyTrackWorkspace() {
   const [signingIn, setSigningIn] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [studyPillar, setStudyPillar] = useState<StudyPillar>('shorts');
+  const [scheduleSection, setScheduleSection] = useState<ScheduleSection>('tasks');
   const [librarySubTab, setLibrarySubTab] = useState<LibrarySubTab>('materials');
-  const [tutorSubTab, setTutorSubTab] = useState<TutorSubTab>('studysets');
+  const [tutorSubTab, setTutorSubTab] = useState<TutorSubTab>('shorts');
   const [workspaceSubTab, setWorkspaceSubTab] = useState<WorkspaceSubTab>('schedule');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [dropModalOpen, setDropModalOpen] = useState(false);
+  const [settingsModal, setSettingsModal] = useState<{
+    open: boolean;
+    tab: 'general' | 'integrations';
+  }>({ open: false, tab: 'general' });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [deadlineTriggerTick, setDeadlineTriggerTick] = useState(0);
+  const [forceFirstWinOpen, setForceFirstWinOpen] = useState(false);
+  const [hydratedPrefsUid, setHydratedPrefsUid] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [resumeCheckpoint, setResumeCheckpoint] = useState<SessionCheckpoint | null>(() =>
     typeof window !== 'undefined' ? loadSessionCheckpoint() : null,
@@ -243,31 +274,85 @@ function StudyTrackWorkspace() {
   });
 
   const handleJumpToTab = useCallback((tab: string, subTab?: string) => {
-    const validTabs: ActiveTab[] = [
-      'overview',
-      'classwork',
-      'library',
-      'tutor',
-      'studio',
-      'meetings',
-      'workspace',
-    ];
-    if (validTabs.includes(tab as ActiveTab)) {
-      hasNavigatedRef.current = true;
-      setActiveTab(tab as ActiveTab);
+    hasNavigatedRef.current = true;
+
+    if (tab === 'overview') {
+      setActiveTab('overview');
+      return;
     }
-    if (
-      tab === 'workspace' &&
-      (subTab === 'schedule' ||
+
+    if (tab === 'study') {
+      setActiveTab('study');
+      if (
+        subTab === 'shorts' ||
+        subTab === 'practice' ||
+        subTab === 'tutor' ||
+        subTab === 'lab' ||
+        subTab === 'maps'
+      ) {
+        setStudyPillar(subTab);
+      }
+      return;
+    }
+
+    if (tab === 'schedule') {
+      setActiveTab('schedule');
+      if (subTab === 'tasks' || subTab === 'calendar' || subTab === 'meetings') {
+        setScheduleSection(subTab);
+      }
+      return;
+    }
+
+    if (tab === 'classwork') {
+      setScheduleSection('tasks');
+      setActiveTab('schedule');
+      return;
+    }
+
+    if (tab === 'meetings') {
+      setScheduleSection('meetings');
+      setActiveTab('schedule');
+      return;
+    }
+
+    if (tab === 'workspace') {
+      if (subTab === 'integrations') {
+        setSettingsModal({ open: true, tab: 'integrations' });
+        return;
+      }
+      setScheduleSection('calendar');
+      if (
+        subTab === 'schedule' ||
         subTab === 'gmail' ||
         subTab === 'calendar' ||
-        subTab === 'docs' ||
-        subTab === 'integrations')
-    ) {
-      setWorkspaceSubTab(subTab);
-    } else if (
-      tab === 'tutor' &&
-      (subTab === 'shorts' ||
+        subTab === 'docs'
+      ) {
+        setWorkspaceSubTab(subTab);
+      }
+      setActiveTab('schedule');
+      return;
+    }
+
+    if (tab === 'studio') {
+      setStudyPillar('lab');
+      if (
+        subTab === 'simlabs' ||
+        subTab === 'visualize' ||
+        subTab === 'studio3d' ||
+        subTab === 'code' ||
+        subTab === 'three' ||
+        subTab === 'google3d' ||
+        subTab === 'github'
+      ) {
+        setPendingLabSection(subTab);
+      }
+      setActiveTab('study');
+      return;
+    }
+
+    if (tab === 'tutor') {
+      if (
+        subTab === 'shorts' ||
         subTab === 'studysets' ||
         subTab === 'audio' ||
         subTab === 'roadmap' ||
@@ -278,19 +363,49 @@ function StudyTrackWorkspace() {
         subTab === 'studio' ||
         subTab === 'mistakes' ||
         subTab === 'bossrush' ||
-        subTab === 'duels')
-    ) {
-      setTutorSubTab(subTab);
-    } else if (
-      tab === 'library' &&
-      (subTab === 'materials' ||
+        subTab === 'duels' ||
+        subTab === 'dna' ||
+        subTab === 'kmap' ||
+        subTab === 'teachai' ||
+        subTab === 'examsos' ||
+        subTab === 'camera' ||
+        subTab === 'marketplace' ||
+        subTab === 'community_qna'
+      ) {
+        setTutorSubTab(subTab);
+        if (subTab === 'shorts') {
+          setStudyPillar('shorts');
+        } else if (
+          ['quiz', 'studysets', 'mistakes', 'bossrush', 'examsos', 'duels', 'community_qna'].includes(
+            subTab,
+          )
+        ) {
+          setStudyPillar('practice');
+        } else if (['roadmap', 'kmap', 'dna', 'marketplace'].includes(subTab)) {
+          setStudyPillar('maps');
+        } else {
+          setStudyPillar('tutor');
+        }
+      } else {
+        setStudyPillar('tutor');
+      }
+      setActiveTab('study');
+      return;
+    }
+
+    if (tab === 'library') {
+      if (
+        subTab === 'materials' ||
+        subTab === 'academy' ||
         subTab === 'resources' ||
         subTab === 'video' ||
         subTab === 'snip' ||
         subTab === 'notebook' ||
-        subTab === 'extension')
-    ) {
-      setLibrarySubTab(subTab);
+        subTab === 'extension'
+      ) {
+        setLibrarySubTab(subTab);
+      }
+      setActiveTab('library');
     }
   }, []);
 
@@ -300,12 +415,12 @@ function StudyTrackWorkspace() {
       const subTab =
         cp.activeTab === 'library'
           ? cp.librarySubTab
-          : cp.activeTab === 'tutor'
+          : cp.activeTab === 'tutor' || cp.activeTab === 'study'
             ? cp.tutorSubTab
-            : cp.activeTab === 'workspace'
+            : cp.activeTab === 'workspace' || cp.activeTab === 'schedule'
               ? cp.workspaceSubTab
               : undefined;
-      handleJumpToTab(cp.activeTab, subTab);
+      handleJumpToTab(cp.activeTab === 'study' ? 'tutor' : cp.activeTab, subTab);
       window.setTimeout(() => {
         restoreDraftsForTab(cp.activeTab);
         if (cp.scrollY > 40) {
@@ -357,11 +472,83 @@ function StudyTrackWorkspace() {
     loadCachedUserPreferences(),
   );
   const [pendingDuelId, setPendingDuelId] = useState<string | null>(null);
+  const [activeLearningBundle, setActiveLearningBundle] = useState<IngestedLearningBundle | null>(() => {
+    try {
+      const raw =
+        typeof window !== 'undefined' ? window.localStorage.getItem('studytrack_active_bundle_v1') : null;
+      return raw ? (JSON.parse(raw) as IngestedLearningBundle) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [dnaProfile, setDnaProfile] = useState<AdaptiveDnaProfile>(() =>
+    createDefaultAdaptiveDnaProfile(),
+  );
+  const [knowledgeMaps, setKnowledgeMaps] = useState<UniversalKnowledgeMap[]>([]);
+  const [examPlans, setExamPlans] = useState<EmergencyExamPlan[]>([]);
+  const [pendingLabSection, setPendingLabSection] = useState<LabSection | null>(null);
+  const [pendingLabPrompt, setPendingLabPrompt] = useState<string | null>(null);
   const [badgeToast, setBadgeToast] = useState<{
     title: string;
     xp: number;
     badges: string[];
   } | null>(null);
+
+  const handleChangeLearningBundle = useCallback((bundle: IngestedLearningBundle | null) => {
+    setActiveLearningBundle(bundle);
+    try {
+      if (bundle) {
+        window.localStorage.setItem('studytrack_active_bundle_v1', JSON.stringify(bundle));
+      } else {
+        window.localStorage.removeItem('studytrack_active_bundle_v1');
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  const recordDnaSignal = useCallback(
+    (modality: AdaptiveDnaModality, topic: string, correct: boolean) => {
+      setDnaProfile((prev) => {
+        const now = new Date().toISOString();
+        const existingStat = prev.modalities[modality] || {
+          attempts: 0,
+          wins: 0,
+          masteryScore: 60,
+          lastUsedAt: now,
+        };
+        const deltaPct = correct ? 5 : -3;
+        const nextScore = Math.max(15, Math.min(100, existingStat.masteryScore + deltaPct));
+        const nextModalities = {
+          ...prev.modalities,
+          [modality]: {
+            attempts: existingStat.attempts + 1,
+            wins: existingStat.wins + (correct ? 1 : 0),
+            masteryScore: nextScore,
+            lastUsedAt: now,
+          },
+        };
+        const sorted = (Object.keys(nextModalities) as AdaptiveDnaModality[]).sort(
+          (a, b) => nextModalities[b].masteryScore - nextModalities[a].masteryScore,
+        );
+        const nextProfile: AdaptiveDnaProfile = {
+          ...prev,
+          strongestModality: sorted[0] || prev.strongestModality,
+          modalities: nextModalities,
+          recentSignals: [
+            { modality, topic, correct, deltaPct, timestamp: now },
+            ...(prev.recentSignals || []),
+          ].slice(0, 20),
+          updatedAt: now,
+        };
+        if (user) {
+          void saveAdaptiveDnaProfile(user.uid, nextProfile).catch(() => {});
+        }
+        return nextProfile;
+      });
+    },
+    [user],
+  );
 
   const userPrefsRef = useRef<UserStudyPreferences>(userPreferences);
   useEffect(() => {
@@ -667,10 +854,12 @@ function StudyTrackWorkspace() {
     const subLabel =
       activeTab === 'library'
         ? librarySubTab
-        : activeTab === 'tutor'
-          ? tutorSubTab
-          : activeTab === 'workspace'
-            ? workspaceSubTab
+        : activeTab === 'study'
+          ? studyPillar === 'lab'
+            ? '3D & Code Lab'
+            : tutorSubTab
+          : activeTab === 'schedule'
+            ? `${scheduleSection}:${workspaceSubTab}`
             : '';
 
     const buildCheckpoint = (): SessionCheckpoint => ({
@@ -708,7 +897,7 @@ function StudyTrackWorkspace() {
       window.removeEventListener('beforeunload', saveOnLeave);
       document.removeEventListener('visibilitychange', saveOnLeave);
     };
-  }, [user, workspaceLoading, activeTab, librarySubTab, tutorSubTab, workspaceSubTab]);
+  }, [user, workspaceLoading, activeTab, studyPillar, scheduleSection, librarySubTab, tutorSubTab, workspaceSubTab]);
 
   // Global delegated capture for typed text drafts and uploaded files (survives refresh / 2G drops)
   useEffect(() => {
@@ -735,9 +924,9 @@ function StudyTrackWorkspace() {
       const subTab =
         activeTab === 'library'
           ? librarySubTab
-          : activeTab === 'tutor'
+          : activeTab === 'study'
             ? tutorSubTab
-            : activeTab === 'workspace'
+            : activeTab === 'schedule'
               ? workspaceSubTab
               : '';
       Array.from(files).forEach((file) => {
@@ -850,7 +1039,11 @@ function StudyTrackWorkspace() {
       setStudyRoadmaps([]);
       setMistakes([]);
       setSavedStudyShorts([]);
+      setDnaProfile(createDefaultAdaptiveDnaProfile());
+      setKnowledgeMaps([]);
+      setExamPlans([]);
       hydratedPrefsUidRef.current = null;
+      setHydratedPrefsUid(null);
       lastSavedPrefsHashRef.current = '';
       setBadgeToast(null);
       qaThreadIdRef.current = null;
@@ -903,6 +1096,7 @@ function StudyTrackWorkspace() {
             if (!cloudPrefs) {
               if (hydratedPrefsUidRef.current !== user.uid) {
                 hydratedPrefsUidRef.current = user.uid;
+                setHydratedPrefsUid(user.uid);
                 const seeded = sanitizeUserPreferences({
                   ...userPrefsRef.current,
                   colorMode,
@@ -929,6 +1123,7 @@ function StudyTrackWorkspace() {
             const cleanHash = serializePrefsComparable(clean);
             if (hydratedPrefsUidRef.current !== user.uid) {
               hydratedPrefsUidRef.current = user.uid;
+              setHydratedPrefsUid(user.uid);
               lastSavedPrefsHashRef.current = cleanHash;
               userPrefsRef.current = clean;
               setUserPreferences(clean);
@@ -945,6 +1140,16 @@ function StudyTrackWorkspace() {
             setGlobalError(err.message);
             setWorkspaceLoading(false);
           },
+        });
+        void Promise.allSettled([
+          loadAdaptiveDnaProfile(user.uid),
+          loadKnowledgeMaps(user.uid),
+          loadExamPlans(user.uid),
+        ]).then(([dnaRes, mapRes, examRes]) => {
+          if (!active) return;
+          if (dnaRes.status === 'fulfilled') setDnaProfile(dnaRes.value);
+          if (mapRes.status === 'fulfilled') setKnowledgeMaps(mapRes.value);
+          if (examRes.status === 'fulfilled') setExamPlans(examRes.value);
         });
       })
       .catch((err) => {
@@ -1054,13 +1259,15 @@ function StudyTrackWorkspace() {
       window.history.replaceState({}, '', window.location.pathname);
       hasNavigatedRef.current = true;
       setPendingDuelId(duelId.trim().toUpperCase());
+      setStudyPillar('practice');
       setTutorSubTab('duels');
-      setActiveTab('tutor');
+      setActiveTab('study');
     } else if (coachTopic) {
       window.history.replaceState({}, '', window.location.pathname);
       setPendingSocraticFocus({ courseCode: 'ALL', topicFocus: coachTopic });
+      setStudyPillar('tutor');
       setTutorSubTab('socratic');
-      setActiveTab('tutor');
+      setActiveTab('study');
     }
 
     return () => {
@@ -1107,9 +1314,11 @@ function StudyTrackWorkspace() {
     } else if (ref.kind === 'email') {
       if (ref.targetId) setSelectedEmailId(ref.targetId);
       setWorkspaceSubTab('gmail');
-      setActiveTab('workspace');
+      setScheduleSection('calendar');
+      setActiveTab('schedule');
     } else {
-      setActiveTab('classwork');
+      setScheduleSection('tasks');
+      setActiveTab('schedule');
     }
   };
 
@@ -1123,7 +1332,8 @@ function StudyTrackWorkspace() {
     } else if (cit.kind === 'email') {
       if (cit.id) setSelectedEmailId(cit.id);
       setWorkspaceSubTab('gmail');
-      setActiveTab('workspace');
+      setScheduleSection('calendar');
+      setActiveTab('schedule');
     }
   };
 
@@ -1309,7 +1519,16 @@ function StudyTrackWorkspace() {
     );
   }
 
-  const activeTabLabel = NAV_ITEMS.find((i) => i.id === activeTab)?.label || 'Overview';
+  const activeTabLabel = NAV_ITEMS.find((i) => i.id === activeTab)?.label || 'Home';
+  const powerToolsEnabled = Boolean(userPreferences.powerToolsEnabled);
+  const showFirstWinModal =
+    forceFirstWinOpen ||
+    Boolean(
+      user &&
+        !workspaceLoading &&
+        hydratedPrefsUid === user.uid &&
+        !userPreferences.firstWinCompleted,
+    );
 
   return (
     <div className="min-h-screen bg-transparent flex flex-col relative">
@@ -1320,34 +1539,66 @@ function StudyTrackWorkspace() {
         Skip to main content
       </a>
 
-      {/* Compact 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 glass-surface border-b border-slate-200 transition-colors">
-        <div className="h-[2px] w-full neon-gradient-bar" aria-hidden="true" />
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-4">
-          {/* Zone 1: Brand wordmark */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('overview')}
-            className="inline-flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
-          >
-            <span
-              ref={orbIconRef}
-              aria-hidden="true"
-              className="w-2.5 h-2.5 rounded-sm bg-gradient-to-tr from-cyan-400 to-indigo-500 inline-block"
-            />
-            StudyTrack AI
-          </button>
+      {/* Warm Ivory & Champagne Gold Header */}
+      <header className="sticky top-0 z-30 ivory-header-surface border-b transition-colors">
+        <div
+          className="h-[2px] w-full bg-gradient-to-r from-[#b45309] via-[#f6e29c] to-[#d4af37]"
+          aria-hidden="true"
+        />
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
+          {/* Zone 1: Mobile Hamburger + Gold Book Emblem + Brand Wordmark */}
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-label="Open quick navigation, theme, and accessibility menu"
+              className="md:hidden p-2 -ml-1.5 rounded-lg text-stone-800 dark:text-slate-200 hover:bg-amber-500/10 transition-colors"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
 
-          {/* Zone 2: Concise desktop single-line nav links with precision tooltips */}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setActiveTab('overview');
+              }}
+              className="inline-flex items-center gap-2 text-lg sm:text-xl font-editorial font-bold tracking-tight text-stone-900 dark:text-white whitespace-nowrap shrink-0"
+            >
+              <span ref={orbIconRef} aria-hidden="true" className="inline-flex items-center">
+                <svg
+                  viewBox="0 0 36 28"
+                  className="w-7 h-5.5 shrink-0"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M18 6.5C14.2 3.4 8.5 2.8 3.5 4.3V22.2C8.5 20.8 14.2 21.5 18 24.5C21.8 21.5 27.5 20.8 32.5 22.2V4.3C27.5 2.8 21.8 3.4 18 6.5Z"
+                    stroke="#C59B27"
+                    strokeWidth="2.3"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M18 6.5V24.5" stroke="#B45309" strokeWidth="2" strokeLinecap="round" />
+                  <path d="M7.5 9.2C10.5 8.6 13.4 9 15.2 10.2" stroke="#D4AF37" strokeWidth="1.6" strokeLinecap="round" />
+                  <path d="M28.5 9.2C25.5 8.6 22.6 9 20.8 10.2" stroke="#D4AF37" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+              </span>
+              <span>StudyTrack AI</span>
+            </button>
+          </div>
+
+          {/* Zone 2: Concise 4-Tab Desktop Navigation */}
           <nav
             data-tour="primary-nav"
             aria-label="Primary"
-            className="hidden md:flex items-center gap-4 lg:gap-5 text-sm font-medium"
+            className="hidden md:flex items-center gap-6 lg:gap-8 text-sm font-medium"
             onKeyDown={(e) => {
               if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
                 e.preventDefault();
                 const idx = NAV_ITEMS.findIndex((i) => i.id === activeTab);
-                const next = (idx + (e.key === 'ArrowRight' ? 1 : -1) + NAV_ITEMS.length) % NAV_ITEMS.length;
+                const next =
+                  (idx + (e.key === 'ArrowRight' ? 1 : -1) + NAV_ITEMS.length) % NAV_ITEMS.length;
                 setActiveTab(NAV_ITEMS[next].id);
               }
             }}
@@ -1363,13 +1614,13 @@ function StudyTrackWorkspace() {
                       hasNavigatedRef.current = true;
                       setActiveTab(item.id);
                     }}
-                    className={`inline-flex items-center gap-1.5 py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'border-cyan-500 text-slate-900 dark:text-cyan-300 font-semibold'
-                        : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        ? 'border-amber-700 text-stone-950 dark:border-amber-400 dark:text-amber-300 font-semibold'
+                        : 'border-transparent text-stone-600 hover:text-stone-950 dark:text-slate-300 dark:hover:text-white'
                     }`}
                   >
-                    <AppIcon slot={item.id} className="w-3.5 h-3.5 shrink-0" />
+                    <AppIcon slot={item.iconSlot} className="w-3.5 h-3.5 shrink-0" />
                     <span>{item.label}</span>
                   </button>
                 </Tooltip>
@@ -1377,25 +1628,150 @@ function StudyTrackWorkspace() {
             })}
           </nav>
 
-          {/* Zone 3: Compact Primary Action */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Quick Search, 24h Alert Bell, + Drop CTA & User Avatar */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                hasNavigatedRef.current = true;
+                setActiveTab('overview');
+                window.setTimeout(() => {
+                  const el = document.getElementById('overview-quick-search');
+                  if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    el.focus();
+                  }
+                }, 80);
+              }}
+              aria-label="Search features, courses, and study materials"
+              className="w-10 h-10 aspect-square rounded-full text-stone-800 dark:text-slate-200 hover:bg-amber-500/10 flex items-center justify-center transition-colors shrink-0"
+            >
+              <Search className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hasNavigatedRef.current = true;
+                setActiveTab('overview');
+                setDeadlineTriggerTick((n) => n + 1);
+              }}
+              aria-label="Open 24h Urgent Deadlines & Calendar Alerts"
+              className="relative w-10 h-10 aspect-square rounded-full text-stone-800 dark:text-slate-200 hover:bg-amber-500/10 flex items-center justify-center transition-colors shrink-0"
+            >
+              <Bell className="w-5 h-5" />
+              {tasks.some((t) => t.status === 'Urgent Catch-Up') && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-[#FAF7F0] dark:ring-slate-950"
+                />
+              )}
+            </button>
+
             <Tooltip
               placement="bottom"
-              title="Add New Item"
-              content="Add a missed assignment, quiz deadline, lab, or course."
+              title="Drop Anything"
+              content="Upload any PDF, video, audio, code, or screenshot — or add a deadline."
             >
               <button
                 type="button"
-                onClick={() => setIsAddModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                data-tour="global-drop"
+                onClick={() => setDropModalOpen(true)}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold gold-metallic-btn rounded-lg transition-all whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Add Item</span>
-                <span className="sm:hidden">Add</span>
+                <span>Drop Anything</span>
+              </button>
+            </Tooltip>
+
+            <Tooltip
+              placement="bottom"
+              title="Account, Settings & Integrations"
+              content="Switch Simple Mode / Power Tools, accessibility presets, themes, and AI/App Integrations."
+            >
+              <button
+                type="button"
+                data-tour="settings-trigger"
+                aria-label="Open Account Settings and Integrations"
+                onClick={() => setSettingsModal({ open: true, tab: 'general' })}
+                className="w-10 h-10 aspect-square rounded-full bg-[#1C1812] dark:bg-amber-400 text-[#FAF7F0] dark:text-stone-950 font-semibold text-sm flex items-center justify-center border border-amber-500/40 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
+              >
+                {(user.displayName || user.email || 'S').trim().charAt(0).toUpperCase()}
               </button>
             </Tooltip>
           </div>
         </div>
+
+        {/* Mobile Quick Menu Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-[#E5DAC1] dark:border-slate-800 bg-[#FAF7F0] dark:bg-slate-950 px-4 py-3 space-y-3 shadow-lg">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  toggleColorMode();
+                }}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#DFD2B5] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-100"
+              >
+                {colorMode === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-amber-700" />}
+                <span>{colorMode === 'dark' ? 'Ivory Light' : 'Dark Mode'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setThemeEditorOpen(true);
+                }}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#DFD2B5] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-100"
+              >
+                <Palette className="w-4 h-4 text-amber-700 dark:text-amber-300" />
+                <span>Theme Studio</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setSettingsModal({ open: true, tab: 'general' });
+                }}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#DFD2B5] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-100"
+              >
+                <Settings className="w-4 h-4 text-stone-700 dark:text-slate-300" />
+                <span>Settings &amp; A11y</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setTourOpen(true);
+                }}
+                className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#DFD2B5] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-100"
+              >
+                <Compass className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <span>60s Tour</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-[#E7DEC8] dark:border-slate-800 text-xs">
+              <span className="font-mono text-stone-600 dark:text-slate-400 truncate max-w-[65%]">
+                {user.email}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  logout();
+                }}
+                className="inline-flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-400"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       <AccessibilityBar
@@ -1502,46 +1878,7 @@ function StudyTrackWorkspace() {
                 onResumeCheckpoint={handleResumeCheckpoint}
                 tourCompleted={tourCompleted}
                 onStartTour={() => setTourOpen(true)}
-                onNavigate={(tab, subTab) => {
-                  hasNavigatedRef.current = true;
-                  if (
-                    tab === 'workspace' &&
-                    (subTab === 'schedule' ||
-                      subTab === 'gmail' ||
-                      subTab === 'calendar' ||
-                      subTab === 'docs' ||
-                      subTab === 'integrations')
-                  ) {
-                    setWorkspaceSubTab(subTab);
-                  } else if (
-                    tab === 'tutor' &&
-                    (subTab === 'shorts' ||
-                      subTab === 'studysets' ||
-                      subTab === 'audio' ||
-                      subTab === 'roadmap' ||
-                      subTab === 'qa' ||
-                      subTab === 'live' ||
-                      subTab === 'socratic' ||
-                      subTab === 'quiz' ||
-                      subTab === 'studio' ||
-                      subTab === 'mistakes' ||
-                      subTab === 'bossrush' ||
-                      subTab === 'duels')
-                  ) {
-                    setTutorSubTab(subTab);
-                  } else if (
-                    tab === 'library' &&
-                    (subTab === 'materials' ||
-                      subTab === 'resources' ||
-                      subTab === 'video' ||
-                      subTab === 'snip' ||
-                      subTab === 'notebook' ||
-                      subTab === 'extension')
-                  ) {
-                    setLibrarySubTab(subTab);
-                  }
-                  setActiveTab(tab);
-                }}
+                onNavigate={(tab, subTab) => handleJumpToTab(tab, subTab)}
                 onOpenLinkedMaterial={handleOpenLinkedMaterial}
                 onAnalyzeProgress={async () => {
                   const resp = await fetch('/api/progress/analyze', {
@@ -1605,14 +1942,18 @@ function StudyTrackWorkspace() {
                 onResetStarter={() => seedStarterWorkspace(user.uid)}
                 onSyncAmberCurriculum={() => syncAmberHeartCurriculumDoc(user.uid)}
                 onQuickStartCoach={(courseCode, topicFocus) => {
+                  hasNavigatedRef.current = true;
                   setPendingSocraticFocus({ courseCode, topicFocus });
+                  setStudyPillar('tutor');
                   setTutorSubTab('socratic');
-                  setActiveTab('tutor');
+                  setActiveTab('study');
                 }}
                 onQuickStartQuiz={(courseCode, topicFocus) => {
+                  hasNavigatedRef.current = true;
                   setPendingQuizRequest({ courseCode, topicFocus });
+                  setStudyPillar('practice');
                   setTutorSubTab('quiz');
-                  setActiveTab('tutor');
+                  setActiveTab('study');
                 }}
                 onClearAll={() => clearAllUserData(user.uid)}
                 gamification={{
@@ -1649,18 +1990,246 @@ function StudyTrackWorkspace() {
                   await upsertGamificationDoc(user.uid, nextState);
                   announce('Applied Streak Freeze to shield yesterday and protect your streak.');
                 }}
+                activeLearningBundle={activeLearningBundle}
+                onChangeLearningBundle={handleChangeLearningBundle}
+                onOpen3DWithPrompt={(prompt) => {
+                  hasNavigatedRef.current = true;
+                  setPendingLabPrompt(prompt);
+                  setPendingLabSection('visualize');
+                  setStudyPillar('lab');
+                  setActiveTab('study');
+                }}
+                onOpenAudioCoach={(topic, courseCode) => {
+                  hasNavigatedRef.current = true;
+                  setPendingAudioLesson({ topic, courseCode });
+                  setStudyPillar('tutor');
+                  setTutorSubTab('audio');
+                  setActiveTab('study');
+                }}
+                onCreateStudySet={async (studySet) => {
+                  const id = await createStudySetDoc(user.uid, studySet);
+                  recordStudyActivity('tutor', `Created Study Set: ${studySet.title}`, 30);
+                  return id;
+                }}
+                onSaveStudyShorts={async (shortsBatch) => {
+                  const ids = await createStudyShortsBatchDoc(user.uid, shortsBatch);
+                  recordStudyActivity('tutor', `Created ${shortsBatch.length} Study Shorts`, 25);
+                  return ids;
+                }}
+                dnaProfile={dnaProfile}
+                onRecordDnaSignal={recordDnaSignal}
+                powerToolsEnabled={powerToolsEnabled}
+                preferredVibe={userPreferences.preferredLearningVibe || 'visual'}
+                onChangePreferredVibe={(vibe) =>
+                  updateUserPreferences({ preferredLearningVibe: vibe })
+                }
+                externalDeadlineTick={deadlineTriggerTick}
+                onOpenGlobalDrop={() => setDropModalOpen(true)}
+                onOpenSettings={() => setSettingsModal({ open: true, tab: 'general' })}
               />
             )}
 
-            {activeTab === 'classwork' && (
-              <ClassworkView
-                tasks={tasks}
-                courses={courses}
-                onUpdateStatus={(taskId, status: ClassworkStatus) =>
-                  updateTaskStatusDoc(user.uid, taskId, status)
-                }
-                onDeleteTask={(taskId) => deleteTaskDoc(user.uid, taskId)}
-                onOpenAddModal={() => setIsAddModalOpen(true)}
+            {activeTab === 'study' && (
+              <StudyHubView
+                pillar={studyPillar}
+                onChangePillar={setStudyPillar}
+                tutorSubTab={tutorSubTab}
+                onChangeTutorSubTab={setTutorSubTab}
+                labSection={pendingLabSection}
+                onClearLabSection={() => setPendingLabSection(null)}
+                labPrompt={pendingLabPrompt}
+                onClearLabPrompt={() => setPendingLabPrompt(null)}
+                powerToolsEnabled={powerToolsEnabled}
+                onUnlockPowerTools={() => {
+                  updateUserPreferences({ powerToolsEnabled: true });
+                  announce('Power Tools unlocked.');
+                }}
+                tutorProps={{
+                  courses,
+                  lectures,
+                  modules,
+                  smartNotes: notes,
+                  meetings,
+                  studySets,
+                  emails,
+                  qaThread,
+                  socraticThread,
+                  quizzes,
+                  initialPrompt: pendingTutorPrompt,
+                  onClearInitialPrompt: () => setPendingTutorPrompt(null),
+                  initialSocraticFocus: pendingSocraticFocus,
+                  onClearInitialSocraticFocus: () => setPendingSocraticFocus(null),
+                  initialQuizRequest: pendingQuizRequest,
+                  onClearInitialQuizRequest: () => setPendingQuizRequest(null),
+                  onSaveThread: async (mode, payload) => {
+                    const ref = mode === 'socratic' ? socraticThreadIdRef : qaThreadIdRef;
+                    const savedId = await saveTutorThreadMessagesDoc(user.uid, ref.current, {
+                      mode,
+                      ...payload,
+                    });
+                    ref.current = savedId;
+                    recordStudyActivity(
+                      'tutor',
+                      mode === 'socratic' ? 'Socratic Mastery Coach turn' : 'AI Tutor Q&A session',
+                      15,
+                    );
+                  },
+                  onClearThread: async (mode) => {
+                    const ref = mode === 'socratic' ? socraticThreadIdRef : qaThreadIdRef;
+                    const fallbackId = mode === 'socratic' ? socraticThread?.id : qaThread?.id;
+                    const targetId = ref.current || fallbackId;
+                    if (targetId) {
+                      ref.current = null;
+                      await clearTutorThreadDoc(user.uid, targetId);
+                    }
+                  },
+                  onCreateQuiz: async (quiz) => {
+                    const id = await createQuizDoc(user.uid, quiz);
+                    recordStudyActivity('tutor', `Started quiz: ${quiz.title}`, 20);
+                    return id;
+                  },
+                  onUpdateQuizProgress: async (quizId, updates) => {
+                    await updateQuizProgressDoc(user.uid, quizId, updates);
+                    if (updates.completed) {
+                      recordStudyActivity('tutor', 'Completed practice quiz', 45);
+                    }
+                  },
+                  onDeleteQuiz: (quizId) => deleteQuizDoc(user.uid, quizId),
+                  onCreateStudySet: async (studySet) => {
+                    const id = await createStudySetDoc(user.uid, studySet);
+                    recordStudyActivity('tutor', `Created Study Set: ${studySet.title}`, 30);
+                    return id;
+                  },
+                  onUpdateStudySet: async (studySetId, updates) => {
+                    await updateStudySetDoc(user.uid, studySetId, updates);
+                    recordStudyActivity('tutor', 'Reviewed spaced repetition flashcards', 15);
+                  },
+                  onDeleteStudySet: (studySetId) => deleteStudySetDoc(user.uid, studySetId),
+                  onSaveSmartNote: async (note) => {
+                    const id = await createSmartNoteDoc(user.uid, note);
+                    recordStudyActivity('library', `Saved Smart Note: ${note.title}`, 20);
+                    return id;
+                  },
+                  onOpenCitation: handleOpenCitation,
+                  voiceSessions,
+                  initialAudioLesson: pendingAudioLesson,
+                  onClearInitialAudioLesson: () => setPendingAudioLesson(null),
+                  onCreateVoiceSession: async (s) => {
+                    const id = await createVoiceLessonDoc(user.uid, s);
+                    recordStudyActivity('tutor', `Saved Audio Story lesson: ${s.title}`, 30);
+                    return id;
+                  },
+                  onUpdateVoiceSession: (id, updates) =>
+                    updateVoiceLessonDoc(user.uid, id, updates),
+                  onDeleteVoiceSession: (id) => deleteVoiceLessonDoc(user.uid, id),
+                  onOpenResourceLibrary: (q) => {
+                    hasNavigatedRef.current = true;
+                    setPendingResourceQuery(q || '');
+                    setLibrarySubTab('resources');
+                    setActiveTab('library');
+                  },
+                  studyRoadmaps,
+                  devResources,
+                  onCreateStudyRoadmap: async (roadmap) => {
+                    const id = await createStudyRoadmapDoc(user.uid, roadmap);
+                    recordStudyActivity('roadmap', `Built Mastery Roadmap: ${roadmap.title}`, 60);
+                    return id;
+                  },
+                  onUpdateStudyRoadmap: async (roadmapId, updates) => {
+                    await updateStudyRoadmapDoc(user.uid, roadmapId, updates);
+                    recordStudyActivity('roadmap', 'Updated Mastery Roadmap progress', 25);
+                  },
+                  onDeleteStudyRoadmap: (roadmapId) => deleteStudyRoadmapDoc(user.uid, roadmapId),
+                  onCreateDevResource: async (res) => {
+                    const id = await createDevResourceDoc(user.uid, res);
+                    recordStudyActivity('library', `Curated verified resource: ${res.title}`, 20);
+                    return id;
+                  },
+                  onLogStudyActivity: (source, label, xp) =>
+                    recordStudyActivity(source, label, xp),
+                  uid: user.uid,
+                  studentName: user.displayName || user.email || 'Student',
+                  mistakes,
+                  initialDuelId: pendingDuelId,
+                  onClearInitialDuelId: () => setPendingDuelId(null),
+                  onRecordMistake: async (m: {
+                    courseCode: string;
+                    topic: string;
+                    prompt: string;
+                    userWrongAnswer: string;
+                    correctAnswer: string;
+                    reflectionNote?: string;
+                    sourceMode: MistakeSourceMode;
+                  }) => {
+                    await upsertMistakeDoc(user.uid, mistakes, m);
+                  },
+                  onUpdateMistake: (mistakeId, updates) =>
+                    updateMistakeDoc(user.uid, mistakeId, updates),
+                  onDeleteMistake: (mistakeId) => deleteMistakeDoc(user.uid, mistakeId),
+                  savedStudyShorts,
+                  onSaveStudyShorts: async (shortsBatch) => {
+                    const ids = await createStudyShortsBatchDoc(user.uid, shortsBatch);
+                    recordStudyActivity('tutor', `Created ${shortsBatch.length} Study Shorts`, 25);
+                    return ids;
+                  },
+                  onDeleteStudyShort: (shortId) => deleteStudyShortDoc(user.uid, shortId),
+                  userPreferences,
+                  onUpdateUserPreferences: updateUserPreferences,
+                  dnaProfile,
+                  onChangeDnaStyle: (style: LearnerStyle) => {
+                    setDnaProfile((prev) => {
+                      const next = {
+                        ...prev,
+                        preferredStyle: style,
+                        updatedAt: new Date().toISOString(),
+                      };
+                      void saveAdaptiveDnaProfile(user.uid, next).catch(() => {});
+                      return next;
+                    });
+                  },
+                  onRecordDnaSignal: recordDnaSignal,
+                  knowledgeMaps,
+                  onSaveKnowledgeMap: async (map) => {
+                    const id = await saveKnowledgeMapDoc(user.uid, map);
+                    setKnowledgeMaps((prev) => [
+                      { ...map, id, createdAt: new Date().toISOString() },
+                      ...prev,
+                    ]);
+                    recordStudyActivity('roadmap', `Built Knowledge Map: ${map.mapTitle}`, 45);
+                    return id;
+                  },
+                  onDeleteKnowledgeMap: async (mapId) => {
+                    await deleteKnowledgeMapDoc(user.uid, mapId);
+                    setKnowledgeMaps((prev) => prev.filter((m) => m.id !== mapId));
+                  },
+                  examPlans,
+                  onSaveExamPlan: async (plan) => {
+                    const id = await saveExamPlanDoc(user.uid, plan);
+                    setExamPlans((prev) => [
+                      { ...plan, id, createdAt: new Date().toISOString() },
+                      ...prev,
+                    ]);
+                    recordStudyActivity('tutor', `Created Exam SOS Plan: ${plan.examTitle}`, 40);
+                    return id;
+                  },
+                  onDeleteExamPlan: async (planId) => {
+                    await deleteExamPlanDoc(user.uid, planId);
+                    setExamPlans((prev) => prev.filter((p) => p.id !== planId));
+                  },
+                }}
+                labProps={{
+                  courses,
+                  notes,
+                  lectures,
+                  modules,
+                  meetings,
+                  onRecordDnaSignal: recordDnaSignal,
+                  onSaveSmartNote: async (note) => {
+                    const id = await createSmartNoteDoc(user.uid, note);
+                    recordStudyActivity('library', `Saved Visual Lab note: ${note.title}`, 20);
+                    return id;
+                  },
+                }}
               />
             )}
 
@@ -1674,6 +2243,7 @@ function StudyTrackWorkspace() {
                 googleToken={gmailToken}
                 activeSubTab={librarySubTab}
                 onChangeSubTab={setLibrarySubTab}
+                powerToolsEnabled={powerToolsEnabled}
                 latestExtensionClip={latestExtensionClip}
                 onClearExtensionClip={() => setLatestExtensionClip(null)}
                 selectedItem={selectedLibraryItem}
@@ -1745,216 +2315,49 @@ function StudyTrackWorkspace() {
                 onListenInAudioCoach={(topic, courseCode) => {
                   hasNavigatedRef.current = true;
                   setPendingAudioLesson({ topic, courseCode });
+                  setStudyPillar('tutor');
                   setTutorSubTab('audio');
-                  setActiveTab('tutor');
+                  setActiveTab('study');
                 }}
                 onAskChatbotWithContext={(courseCode, question) => {
+                  hasNavigatedRef.current = true;
                   setPendingTutorPrompt({ courseCode, question });
+                  setStudyPillar('tutor');
                   setTutorSubTab('qa');
-                  setActiveTab('tutor');
+                  setActiveTab('study');
                 }}
                 onStartCoachWithMaterial={(courseCode, materialId, topicFocus) => {
+                  hasNavigatedRef.current = true;
                   setPendingSocraticFocus({ courseCode, materialId, topicFocus });
+                  setStudyPillar('tutor');
                   setTutorSubTab('socratic');
-                  setActiveTab('tutor');
+                  setActiveTab('study');
                 }}
                 onStartQuizWithMaterial={(courseCode, materialId, topicFocus) => {
+                  hasNavigatedRef.current = true;
                   setPendingQuizRequest({ courseCode, materialId, topicFocus });
+                  setStudyPillar('practice');
                   setTutorSubTab('quiz');
-                  setActiveTab('tutor');
+                  setActiveTab('study');
                 }}
                 onOpenMasteryRoadmap={() => {
                   hasNavigatedRef.current = true;
+                  setStudyPillar('maps');
                   setTutorSubTab('roadmap');
-                  setActiveTab('tutor');
+                  setActiveTab('study');
                 }}
-              />
-            )}
-
-            {activeTab === 'tutor' && (
-              <TutorView
-                courses={courses}
-                lectures={lectures}
-                modules={modules}
-                smartNotes={notes}
-                meetings={meetings}
-                studySets={studySets}
-                emails={emails}
-                qaThread={qaThread}
-                socraticThread={socraticThread}
-                quizzes={quizzes}
-                activeSubTab={tutorSubTab}
-                onChangeSubTab={setTutorSubTab}
-                initialPrompt={pendingTutorPrompt}
-                onClearInitialPrompt={() => setPendingTutorPrompt(null)}
-                initialSocraticFocus={pendingSocraticFocus}
-                onClearInitialSocraticFocus={() => setPendingSocraticFocus(null)}
-                initialQuizRequest={pendingQuizRequest}
-                onClearInitialQuizRequest={() => setPendingQuizRequest(null)}
-                onSaveThread={async (mode, payload) => {
-                  const ref = mode === 'socratic' ? socraticThreadIdRef : qaThreadIdRef;
-                  const savedId = await saveTutorThreadMessagesDoc(user.uid, ref.current, {
-                    mode,
-                    ...payload,
-                  });
-                  ref.current = savedId;
-                  recordStudyActivity(
-                    'tutor',
-                    mode === 'socratic' ? 'Socratic Mastery Coach turn' : 'AI Tutor Q&A session',
-                    15,
-                  );
-                }}
-                onClearThread={async (mode) => {
-                  const ref = mode === 'socratic' ? socraticThreadIdRef : qaThreadIdRef;
-                  const fallbackId = mode === 'socratic' ? socraticThread?.id : qaThread?.id;
-                  const targetId = ref.current || fallbackId;
-                  if (targetId) {
-                    ref.current = null;
-                    await clearTutorThreadDoc(user.uid, targetId);
-                  }
-                }}
-                onCreateQuiz={async (quiz) => {
-                  const id = await createQuizDoc(user.uid, quiz);
-                  recordStudyActivity('tutor', `Started quiz: ${quiz.title}`, 20);
-                  return id;
-                }}
-                onUpdateQuizProgress={async (quizId, updates) => {
-                  await updateQuizProgressDoc(user.uid, quizId, updates);
-                  if (updates.completed) {
-                    recordStudyActivity('tutor', 'Completed practice quiz', 45);
-                  }
-                }}
-                onDeleteQuiz={(quizId) => deleteQuizDoc(user.uid, quizId)}
-                onCreateStudySet={async (studySet) => {
-                  const id = await createStudySetDoc(user.uid, studySet);
-                  recordStudyActivity('tutor', `Created Study Set: ${studySet.title}`, 30);
-                  return id;
-                }}
-                onUpdateStudySet={async (studySetId, updates) => {
-                  await updateStudySetDoc(user.uid, studySetId, updates);
-                  recordStudyActivity('tutor', 'Reviewed spaced repetition flashcards', 15);
-                }}
-                onDeleteStudySet={(studySetId) => deleteStudySetDoc(user.uid, studySetId)}
-                onSaveSmartNote={async (note) => {
-                  const id = await createSmartNoteDoc(user.uid, note);
-                  recordStudyActivity('library', `Saved Smart Note: ${note.title}`, 20);
-                  return id;
-                }}
-                onOpenCitation={handleOpenCitation}
-                voiceSessions={voiceSessions}
-                initialAudioLesson={pendingAudioLesson}
-                onClearInitialAudioLesson={() => setPendingAudioLesson(null)}
-                onCreateVoiceSession={async (s) => {
-                  const id = await createVoiceLessonDoc(user.uid, s);
-                  recordStudyActivity('tutor', `Saved Audio Story lesson: ${s.title}`, 30);
-                  return id;
-                }}
-                onUpdateVoiceSession={(id, updates) => updateVoiceLessonDoc(user.uid, id, updates)}
-                onDeleteVoiceSession={(id) => deleteVoiceLessonDoc(user.uid, id)}
-                onOpenResourceLibrary={(q) => {
-                  hasNavigatedRef.current = true;
-                  setPendingResourceQuery(q || '');
-                  setLibrarySubTab('resources');
-                  setActiveTab('library');
-                }}
-                studyRoadmaps={studyRoadmaps}
-                devResources={devResources}
-                onCreateStudyRoadmap={async (roadmap) => {
-                  const id = await createStudyRoadmapDoc(user.uid, roadmap);
-                  recordStudyActivity('roadmap', `Built Mastery Roadmap: ${roadmap.title}`, 60);
-                  return id;
-                }}
-                onUpdateStudyRoadmap={async (roadmapId, updates) => {
-                  await updateStudyRoadmapDoc(user.uid, roadmapId, updates);
-                  recordStudyActivity('roadmap', 'Updated Mastery Roadmap progress', 25);
-                }}
-                onDeleteStudyRoadmap={(roadmapId) => deleteStudyRoadmapDoc(user.uid, roadmapId)}
-                onCreateDevResource={async (res) => {
-                  const id = await createDevResourceDoc(user.uid, res);
-                  recordStudyActivity('library', `Curated verified resource: ${res.title}`, 20);
-                  return id;
-                }}
-                onLogStudyActivity={(source, label, xp) => recordStudyActivity(source, label, xp)}
-                onOpenVisualLab={() => {
-                  hasNavigatedRef.current = true;
-                  setActiveTab('studio');
-                }}
-                uid={user.uid}
-                studentName={user.displayName || user.email || 'Student'}
-                mistakes={mistakes}
-                initialDuelId={pendingDuelId}
-                onClearInitialDuelId={() => setPendingDuelId(null)}
-                onRecordMistake={async (m: {
-                  courseCode: string;
-                  topic: string;
-                  prompt: string;
-                  userWrongAnswer: string;
-                  correctAnswer: string;
-                  reflectionNote?: string;
-                  sourceMode: MistakeSourceMode;
-                }) => {
-                  await upsertMistakeDoc(user.uid, mistakes, m);
-                }}
-                onUpdateMistake={(mistakeId, updates) =>
-                  updateMistakeDoc(user.uid, mistakeId, updates)
+                onRecordPracticeXp={(source, label, xp) =>
+                  recordStudyActivity(source, label, xp)
                 }
-                onDeleteMistake={(mistakeId) => deleteMistakeDoc(user.uid, mistakeId)}
-                savedStudyShorts={savedStudyShorts}
-                onSaveStudyShorts={async (shortsBatch) => {
-                  const ids = await createStudyShortsBatchDoc(user.uid, shortsBatch);
-                  recordStudyActivity('tutor', `Created ${shortsBatch.length} Study Shorts`, 25);
-                  return ids;
-                }}
-                onDeleteStudyShort={(shortId) => deleteStudyShortDoc(user.uid, shortId)}
-                userPreferences={userPreferences}
-                onUpdateUserPreferences={updateUserPreferences}
               />
             )}
 
-            {activeTab === 'studio' && (
-              <VisualLabView
-                courses={courses}
-                notes={notes}
-                lectures={lectures}
-                modules={modules}
-                meetings={meetings}
-                onSaveSmartNote={async (note) => {
-                  const id = await createSmartNoteDoc(user.uid, note);
-                  recordStudyActivity('library', `Saved Visual Lab note: ${note.title}`, 20);
-                  return id;
-                }}
-              />
-            )}
-
-            {activeTab === 'meetings' && (
-              <MeetingAssistantView
-                courses={courses}
-                notes={notes}
-                meetings={meetings}
-                googleToken={gmailToken}
-                onConnectGoogle={() => handleGoogleSignIn({ includeWorkspace: true })}
-                onSaveMeeting={async (meeting) => {
-                  const id = await createMeetingDoc(user.uid, meeting);
-                  recordStudyActivity('meetings', `Analyzed meeting: ${meeting.title}`, 50);
-                  return id;
-                }}
-                onUpdateMeetingActions={(meetingId, actionItems) =>
-                  updateMeetingActionsDoc(user.uid, meetingId, actionItems)
-                }
-                onDeleteMeeting={(meetingId) => deleteMeetingDoc(user.uid, meetingId)}
-                onSaveSmartNote={async (note) => {
-                  const id = await createSmartNoteDoc(user.uid, note);
-                  recordStudyActivity('library', `Saved meeting note: ${note.title}`, 20);
-                  return id;
-                }}
-                onAddTask={(task) => createTaskDoc(user.uid, task)}
-              />
-            )}
-
-            {activeTab === 'workspace' && (
-              <WorkspaceView
-                subTab={workspaceSubTab}
-                onChangeSubTab={setWorkspaceSubTab}
+            {activeTab === 'schedule' && (
+              <ScheduleHubView
+                section={scheduleSection}
+                onChangeSection={setScheduleSection}
+                workspaceSubTab={workspaceSubTab}
+                onChangeWorkspaceSubTab={setWorkspaceSubTab}
                 userEmail={user.email}
                 googleToken={gmailToken}
                 courses={courses}
@@ -1976,6 +2379,11 @@ function StudyTrackWorkspace() {
                   setGmailToken(null);
                 }}
                 onAddTask={(task) => createTaskDoc(user.uid, task)}
+                onUpdateTaskStatus={(taskId, status: ClassworkStatus) =>
+                  updateTaskStatusDoc(user.uid, taskId, status)
+                }
+                onDeleteTask={(taskId) => deleteTaskDoc(user.uid, taskId)}
+                onOpenAddModal={() => setIsAddModalOpen(true)}
                 onSaveSmartNote={(note) => createSmartNoteDoc(user.uid, note)}
                 onUpdateTaskSchedule={(taskId, updates) =>
                   updateTaskScheduleDoc(user.uid, taskId, updates)
@@ -1985,21 +2393,30 @@ function StudyTrackWorkspace() {
                   setSelectedLibraryItem({ kind: 'module', id: moduleId });
                   setActiveTab('library');
                 }}
+                onSaveMeeting={async (meeting) => {
+                  const id = await createMeetingDoc(user.uid, meeting);
+                  recordStudyActivity('meetings', `Analyzed meeting: ${meeting.title}`, 50);
+                  return id;
+                }}
+                onUpdateMeetingActions={(meetingId, actionItems) =>
+                  updateMeetingActionsDoc(user.uid, meetingId, actionItems)
+                }
+                onDeleteMeeting={(meetingId) => deleteMeetingDoc(user.uid, meetingId)}
               />
             )}
           </>
         )}
       </main>
 
-      <footer className="border-t border-slate-200 glass-surface mt-8 mb-20 md:mb-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
+      <footer className="border-t border-[#E5DAC1] dark:border-slate-800 ivory-header-surface mt-8 mb-20 md:mb-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-600 dark:text-slate-400">
           <span>StudyTrack AI · {PROGRAM_LABEL}</span>
           <div className="flex items-center gap-4">
             <span className="font-mono">{user.email}</span>
             <button
               type="button"
               onClick={() => logout()}
-              className="inline-flex items-center gap-1.5 text-slate-600 hover:text-slate-900 font-medium"
+              className="inline-flex items-center gap-1.5 text-stone-700 dark:text-slate-300 hover:text-stone-950 dark:hover:text-white font-medium"
             >
               <LogOut className="w-3.5 h-3.5" />
               Sign Out
@@ -2008,156 +2425,23 @@ function StudyTrackWorkspace() {
         </div>
       </footer>
 
-      {/* Mobile More Drawer (1-tap access to Schedule, Library, Visual Lab, Meetings & Tour) */}
-      {mobileMoreOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end p-3"
-          role="dialog"
-          aria-modal="true"
-          aria-label="More StudyTrack Tools"
-          onClick={() => setMobileMoreOpen(false)}
-        >
-          <div
-            className="w-full rounded-2xl bg-slate-950/96 border border-cyan-500/35 p-4 space-y-3 text-slate-100 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
-                All Study Tools
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileMoreOpen(false)}
-                aria-label="Close tools drawer"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setWorkspaceSubTab('schedule');
-                  setActiveTab('workspace');
-                  setMobileMoreOpen(false);
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-900 border border-cyan-500/30 text-left hover:bg-slate-800"
-              >
-                <AppIcon slot="workspace" className="w-4 h-4 text-cyan-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white">Schedule</p>
-                  <p className="text-[10px] text-slate-400 truncate">Weekly drag &amp; drop</p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  hasNavigatedRef.current = true;
-                  setActiveTab('library');
-                  setMobileMoreOpen(false);
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-900 border border-purple-500/30 text-left hover:bg-slate-800"
-              >
-                <AppIcon slot="library" className="w-4 h-4 text-purple-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white">Library</p>
-                  <p className="text-[10px] text-slate-400 truncate">Zoom, PDFs &amp; Notes</p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  hasNavigatedRef.current = true;
-                  setActiveTab('studio');
-                  setMobileMoreOpen(false);
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-900 border border-lime-500/30 text-left hover:bg-slate-800"
-              >
-                <AppIcon slot="studio" className="w-4 h-4 text-lime-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white">3D Visual Lab</p>
-                  <p className="text-[10px] text-slate-400 truncate">3D Twin &amp; Posters</p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  hasNavigatedRef.current = true;
-                  setActiveTab('meetings');
-                  setMobileMoreOpen(false);
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-900 border border-rose-500/30 text-left hover:bg-slate-800"
-              >
-                <AppIcon slot="meetings" className="w-4 h-4 text-rose-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white">Live Meetings</p>
-                  <p className="text-[10px] text-slate-400 truncate">Captions &amp; Slides</p>
-                </div>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                hasNavigatedRef.current = true;
-                setTutorSubTab('shorts');
-                setActiveTab('tutor');
-                setMobileMoreOpen(false);
-              }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold"
-            >
-              Open Study Shorts Swipe Feed
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                hasNavigatedRef.current = true;
-                setWorkspaceSubTab('integrations');
-                setActiveTab('workspace');
-                setMobileMoreOpen(false);
-              }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-xs font-semibold"
-            >
-              Connect ChatGPT, Claude, Gemini &amp; Apps
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                setTourOpen(true);
-              }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
-            >
-              <Compass className="w-4 h-4" />
-              Start 60-Second Guided Tour
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Floating Mobile Bottom Navigation Dock (Thumb-Zone Reference Style) */}
+      {/* Floating 5-Slot Mobile Bottom Navigation Dock (Home | Study | + Drop | Library | Schedule) */}
       <nav
         aria-label="Mobile Quick Navigation Dock"
-        className="md:hidden fixed bottom-3 inset-x-3 z-40 rounded-2xl bg-slate-950/92 text-slate-200 border border-cyan-500/35 shadow-[0_14px_40px_rgba(2,6,23,0.75)] backdrop-blur-xl px-2 py-1.5"
+        className="md:hidden fixed bottom-2 inset-x-3 z-40 rounded-2xl bg-[#16130E]/96 text-stone-300 border border-amber-400/40 shadow-[0_14px_38px_rgba(28,22,11,0.45)] backdrop-blur-xl px-2 py-1"
       >
         <div className="grid grid-cols-5 items-center gap-1">
           <button
             type="button"
             onClick={() => {
               hasNavigatedRef.current = true;
-              setMobileMoreOpen(false);
               setActiveTab('overview');
             }}
             aria-current={activeTab === 'overview' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium transition-colors ${
-              activeTab === 'overview' ? 'text-cyan-300' : 'text-slate-400'
+              activeTab === 'overview'
+                ? 'bg-gradient-to-b from-amber-500/25 to-amber-700/15 text-amber-200 border border-amber-400/55 shadow-[inset_0_1px_0_rgba(255,230,150,0.28)]'
+                : 'text-stone-400 hover:text-stone-200'
             }`}
           >
             <AppIcon slot="overview" className="w-4 h-4 mb-0.5" />
@@ -2168,64 +2452,62 @@ function StudyTrackWorkspace() {
             type="button"
             onClick={() => {
               hasNavigatedRef.current = true;
-              setMobileMoreOpen(false);
-              setActiveTab('classwork');
+              setActiveTab('study');
             }}
-            aria-current={activeTab === 'classwork' ? 'page' : undefined}
+            aria-current={activeTab === 'study' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium transition-colors ${
-              activeTab === 'classwork' ? 'text-cyan-300' : 'text-slate-400'
+              activeTab === 'study'
+                ? 'bg-gradient-to-b from-amber-500/25 to-amber-700/15 text-amber-200 border border-amber-400/55 shadow-[inset_0_1px_0_rgba(255,230,150,0.28)]'
+                : 'text-stone-400 hover:text-stone-200'
             }`}
           >
-            <AppIcon slot="classwork" className="w-4 h-4 mb-0.5" />
-            Tasks
+            <AppIcon slot="tutor" className="w-4 h-4 mb-0.5" />
+            Study
           </button>
 
-          {/* Center Glowing Primary Action Pill */}
+          {/* Center Elevated Champagne Gold Drop Anything Action */}
           <button
             type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              setIsAddModalOpen(true);
-            }}
-            aria-label="Add new task or course"
-            className="mx-auto -mt-4 w-14 h-11 rounded-full bg-gradient-to-tr from-cyan-500 to-blue-600 text-slate-950 font-bold text-[11px] flex items-center justify-center gap-0.5 shadow-[0_0_22px_rgba(34,211,238,0.65)] border border-cyan-300/80 active:scale-95 transition-transform"
+            onClick={() => setDropModalOpen(true)}
+            aria-label="Drop anything or upload study material"
+            className="mx-auto -mt-4 w-13 h-13 aspect-square rounded-full gold-metallic-btn font-bold text-[10px] flex flex-col items-center justify-center gap-0.5 shadow-[0_8px_22px_rgba(180,126,24,0.55)] border-[3px] border-[#FAF7F0] dark:border-slate-900 active:scale-95 transition-transform shrink-0"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Add</span>
+            <FileUp className="w-4 h-4 stroke-[2.3]" />
+            <span>Drop</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
               hasNavigatedRef.current = true;
-              setMobileMoreOpen(false);
-              setActiveTab('tutor');
+              setActiveTab('library');
             }}
-            aria-current={activeTab === 'tutor' ? 'page' : undefined}
+            aria-current={activeTab === 'library' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium transition-colors ${
-              activeTab === 'tutor' ? 'text-cyan-300' : 'text-slate-400'
+              activeTab === 'library'
+                ? 'bg-gradient-to-b from-amber-500/25 to-amber-700/15 text-amber-200 border border-amber-400/55 shadow-[inset_0_1px_0_rgba(255,230,150,0.28)]'
+                : 'text-stone-400 hover:text-stone-200'
             }`}
           >
-            <AppIcon slot="tutor" className="w-4 h-4 mb-0.5" />
-            Tutor
+            <AppIcon slot="library" className="w-4 h-4 mb-0.5" />
+            Library
           </button>
 
           <button
             type="button"
-            onClick={() => setMobileMoreOpen((v) => !v)}
-            aria-expanded={mobileMoreOpen}
+            onClick={() => {
+              hasNavigatedRef.current = true;
+              setActiveTab('schedule');
+            }}
+            aria-current={activeTab === 'schedule' ? 'page' : undefined}
             className={`flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium transition-colors ${
-              mobileMoreOpen ||
-              activeTab === 'workspace' ||
-              activeTab === 'library' ||
-              activeTab === 'studio' ||
-              activeTab === 'meetings'
-                ? 'text-cyan-300'
-                : 'text-slate-400'
+              activeTab === 'schedule'
+                ? 'bg-gradient-to-b from-amber-500/25 to-amber-700/15 text-amber-200 border border-amber-400/55 shadow-[inset_0_1px_0_rgba(255,230,150,0.28)]'
+                : 'text-stone-400 hover:text-stone-200'
             }`}
           >
-            <LayoutGrid className="w-4 h-4 mb-0.5" />
-            More
+            <AppIcon slot="workspace" className="w-4 h-4 mb-0.5" />
+            Schedule
           </button>
         </div>
       </nav>
@@ -2236,6 +2518,131 @@ function StudyTrackWorkspace() {
         onClose={() => setIsAddModalOpen(false)}
         onAddTask={(task) => createTaskDoc(user.uid, task)}
         onAddCourse={(course) => createCourseDoc(user.uid, course)}
+      />
+
+      <DropAnythingModal
+        isOpen={dropModalOpen}
+        onClose={() => setDropModalOpen(false)}
+        courses={courses}
+        activeBundle={activeLearningBundle}
+        onBundleChange={handleChangeLearningBundle}
+        onOpenShorts={() => {
+          hasNavigatedRef.current = true;
+          setStudyPillar('shorts');
+          setTutorSubTab('shorts');
+          setActiveTab('study');
+        }}
+        onOpenQuiz={() => {
+          hasNavigatedRef.current = true;
+          setStudyPillar('practice');
+          setTutorSubTab('quiz');
+          setActiveTab('study');
+        }}
+        onOpen3DWithPrompt={(prompt) => {
+          hasNavigatedRef.current = true;
+          setPendingLabPrompt(prompt);
+          setPendingLabSection('visualize');
+          setStudyPillar('lab');
+          setActiveTab('study');
+        }}
+        onOpenAudioCoach={(topic, courseCode) => {
+          hasNavigatedRef.current = true;
+          setPendingAudioLesson({ topic, courseCode });
+          setStudyPillar('tutor');
+          setTutorSubTab('audio');
+          setActiveTab('study');
+        }}
+        onSaveSmartNote={async (note) => {
+          const id = await createSmartNoteDoc(user.uid, note);
+          recordStudyActivity('library', `Saved Smart Note: ${note.title}`, 20);
+          return id;
+        }}
+        onCreateStudySet={async (studySet) => {
+          const id = await createStudySetDoc(user.uid, studySet);
+          recordStudyActivity('tutor', `Created Study Set: ${studySet.title}`, 30);
+          return id;
+        }}
+        onSaveStudyShorts={async (shortsBatch) => {
+          const ids = await createStudyShortsBatchDoc(user.uid, shortsBatch);
+          recordStudyActivity('tutor', `Created ${shortsBatch.length} Study Shorts`, 25);
+          return ids;
+        }}
+        onRecordDnaSignal={recordDnaSignal}
+        onOpenAddTaskModal={() => setIsAddModalOpen(true)}
+      />
+
+      <FirstWinOnboardingModal
+        isOpen={showFirstWinModal}
+        courses={courses}
+        initialVibe={userPreferences.preferredLearningVibe || 'visual'}
+        onSelectVibe={(vibe) => updateUserPreferences({ preferredLearningVibe: vibe })}
+        onBundleReady={handleChangeLearningBundle}
+        onSaveSmartNote={async (note) => {
+          const id = await createSmartNoteDoc(user.uid, note);
+          recordStudyActivity('library', `Saved Smart Note: ${note.title}`, 20);
+          return id;
+        }}
+        onCreateStudySet={async (studySet) => {
+          const id = await createStudySetDoc(user.uid, studySet);
+          recordStudyActivity('tutor', `Created Study Set: ${studySet.title}`, 30);
+          return id;
+        }}
+        onSaveStudyShorts={async (shortsBatch) => {
+          const ids = await createStudyShortsBatchDoc(user.uid, shortsBatch);
+          recordStudyActivity('tutor', `Created ${shortsBatch.length} Study Shorts`, 25);
+          return ids;
+        }}
+        onRecordDnaSignal={recordDnaSignal}
+        onCompleteAndLaunch={(target) => {
+          setForceFirstWinOpen(false);
+          updateUserPreferences({ firstWinCompleted: true });
+          hasNavigatedRef.current = true;
+          if (target === 'shorts') {
+            setStudyPillar('shorts');
+            setTutorSubTab('shorts');
+            setActiveTab('study');
+          } else if (target === 'lab') {
+            setStudyPillar('lab');
+            setPendingLabSection('visualize');
+            setActiveTab('study');
+          } else {
+            setActiveTab('overview');
+          }
+        }}
+        onSkip={() => {
+          setForceFirstWinOpen(false);
+          updateUserPreferences({ firstWinCompleted: true });
+        }}
+        onLaunchSpotlightTour={() => {
+          setForceFirstWinOpen(false);
+          updateUserPreferences({ firstWinCompleted: true });
+          setTourOpen(true);
+        }}
+      />
+
+      <AppSettingsModal
+        isOpen={settingsModal.open}
+        initialTab={settingsModal.tab}
+        onClose={() => setSettingsModal((prev) => ({ ...prev, open: false }))}
+        powerToolsEnabled={powerToolsEnabled}
+        onTogglePowerTools={(enabled) => updateUserPreferences({ powerToolsEnabled: enabled })}
+        preferredVibe={userPreferences.preferredLearningVibe || 'visual'}
+        onChangePreferredVibe={(vibe) => updateUserPreferences({ preferredLearningVibe: vibe })}
+        onOpenThemeStudio={() => setThemeEditorOpen(true)}
+        onReplayFirstWin={() => setForceFirstWinOpen(true)}
+        onReplaySpotlightTour={() => setTourOpen(true)}
+        courses={courses}
+        tasks={tasks}
+        lectures={lectures}
+        modules={modules}
+        notes={notes}
+        meetings={meetings}
+        studySets={studySets}
+        onSaveSmartNote={async (note) => {
+          const id = await createSmartNoteDoc(user.uid, note);
+          recordStudyActivity('library', `Saved Smart Note: ${note.title}`, 20);
+          return id;
+        }}
       />
 
       <GuidedTourOverlay

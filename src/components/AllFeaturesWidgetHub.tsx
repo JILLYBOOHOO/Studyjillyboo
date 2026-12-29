@@ -11,6 +11,7 @@ import {
   GitBranch,
   GraduationCap,
   Headphones,
+  HelpCircle,
   Layers,
   Mail,
   Mic,
@@ -81,11 +82,20 @@ interface AllFeaturesWidgetHubProps {
       | 'bossrush'
       | 'duels'
       | 'materials'
+      | 'academy'
       | 'resources'
       | 'video'
       | 'snip'
       | 'notebook'
-      | 'extension',
+      | 'extension'
+      | 'dna'
+      | 'kmap'
+      | 'teachai'
+      | 'examsos'
+      | 'camera'
+      | 'marketplace'
+      | 'community_qna'
+      | 'simlabs',
   ) => void;
   onOpenThemeStudio: () => void;
   onOpenDeadlineModal: () => void;
@@ -204,8 +214,8 @@ export function AllFeaturesWidgetHub({
         },
         {
           id: 'dev-ai-resources',
-          label: 'Dev & AI Link Library',
-          hint: 'W3, React, SQL, UI',
+          label: 'Databases & Scholarships',
+          hint: 'PubMed, .gov grants & Dev',
           badge: 'Verified',
           icon: <BookOpen className="w-3.5 h-3.5" />,
           onClick: () => onNavigate('library', 'resources'),
@@ -308,11 +318,19 @@ export function AllFeaturesWidgetHub({
         },
         {
           id: 'live-classmate-duels',
-          label: 'Classmate Duels',
-          hint: 'Live quiz battle',
+          label: 'Study Buddies & Duels',
+          hint: 'Invite friends & race',
           badge: 'Invite',
           icon: <Users className="w-3.5 h-3.5" />,
           onClick: () => onNavigate('tutor', 'duels'),
+        },
+        {
+          id: 'community-qna',
+          label: 'Community Peer Q&A',
+          hint: 'Ask & answer questions',
+          badge: 'Q&A',
+          icon: <HelpCircle className="w-3.5 h-3.5" />,
+          onClick: () => onNavigate('tutor', 'community_qna'),
         },
         {
           id: 'theme-studio',

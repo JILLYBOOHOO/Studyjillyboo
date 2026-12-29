@@ -110,6 +110,42 @@ export interface AccessibilityPreferenceSyncPayload {
 
 export const THEME_PRESETS: ThemePresetDefinition[] = [
   {
+    id: 'ivory_gold_editorial',
+    name: 'Warm Ivory & Champagne Gold',
+    tagline: 'Editorial alabaster paper, champagne gold accents & crisp serif headings',
+    colorMode: 'light',
+    config: {
+      backgroundMode: 'gradient',
+      solidColor: '#faf7f0',
+      gradientColor1: '#fcfaf4',
+      gradientColor2: '#f6f0e3',
+      gradientColor3: '#faf6ec',
+      gradientAngle: 155,
+      animatedGradient: false,
+      backgroundImageUrl: '',
+      backgroundVideoUrl: '',
+      backgroundDimOpacity: 0,
+      backgroundBlurPx: 0,
+      surfaceStyle: 'glass',
+      glassBlurPx: 14,
+      glassOpacity: 0.92,
+      neonPrimary: '#b45309',
+      neonSecondary: '#d4af37',
+      metallicGoldAccents: true,
+      cyberGridOverlay: false,
+      cursorParticleStyle: 'off',
+      cursorParticleDensity: 4,
+      fontTheme: 'modern',
+      iconPack: 'lucide_neon',
+      customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#fffdf9',
+      textColor: '#1c1917',
+      accentColor: '#b45309',
+      enforceWcagContrast: true,
+    },
+  },
+  {
     id: 'obsidian_gold',
     name: 'Obsidian Gold Neon',
     tagline: 'Deep obsidian, cyan glow & metallic gold accents',
@@ -404,7 +440,7 @@ export const DEFAULT_THEME_CONFIG: ThemeConfig = {
   ...THEME_PRESETS[0].config,
 };
 
-const THEME_STORAGE_KEY = 'studytrack_theme_config_v3';
+const THEME_STORAGE_KEY = 'studytrack_theme_config_v4';
 const SAVED_CUSTOM_THEMES_KEY = 'studytrack_saved_custom_themes_v1';
 const TEXT_SCALE_STORAGE_KEY = 'studytrack_text_scale_v1';
 const REDUCED_MOTION_STORAGE_KEY = 'studytrack_reduced_motion_v1';
@@ -412,9 +448,7 @@ const REDUCED_MOTION_STORAGE_KEY = 'studytrack_reduced_motion_v1';
 function loadSavedThemeConfig(): ThemeConfig {
   if (typeof window === 'undefined') return DEFAULT_THEME_CONFIG;
   try {
-    const raw =
-      window.localStorage.getItem(THEME_STORAGE_KEY) ||
-      window.localStorage.getItem('studytrack_theme_config_v2');
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (!raw) return DEFAULT_THEME_CONFIG;
     const parsed = JSON.parse(raw) as Partial<ThemeConfig>;
     return {
@@ -446,7 +480,7 @@ function loadSavedTextScale(): number {
     const raw = window.localStorage.getItem(TEXT_SCALE_STORAGE_KEY);
     if (!raw) return 1;
     const n = Number(raw);
-    return Number.isFinite(n) ? Math.min(1.5, Math.max(0.85, n)) : 1;
+    return Number.isFinite(n) ? Math.min(2.0, Math.max(0.85, n)) : 1;
   } catch {
     return 1;
   }
@@ -561,6 +595,7 @@ interface AccessibilityContextValue {
   lastVoiceCommandFeedback: string;
   registerVoiceActions: (handlers: VoiceActionHandlers) => void;
   hydrateAccessibilityPreferences: (prefs: AccessibilityPreferenceSyncPayload) => void;
+  applyAccessibilityProfile: (profile: 'easy_read' | 'hands_free' | 'high_visibility') => void;
 }
 
 const AccessibilityContext = createContext<AccessibilityContextValue | null>(null);
@@ -622,12 +657,12 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     return window.localStorage.getItem(REDUCED_MOTION_STORAGE_KEY) === '1';
   });
   const [colorMode, setColorMode] = useState<'light' | 'dark'>(() => {
-    if (typeof window === 'undefined') return 'dark';
-    const saved = window.localStorage.getItem('studytrack_color_mode_v2');
-    return saved === 'light' ? 'light' : 'dark';
+    if (typeof window === 'undefined') return 'light';
+    const saved = window.localStorage.getItem('studytrack_color_mode_v3');
+    return saved === 'dark' ? 'dark' : 'light';
   });
   const [sciFiMode, setSciFiMode] = useState(true);
-  const [customCursorEnabled, setCustomCursorEnabled] = useState(true);
+  const [customCursorEnabled, setCustomCursorEnabled] = useState(false);
   const [themeConfig, setThemeConfig] = useState<ThemeConfig>(loadSavedThemeConfig);
   const [savedCustomThemes, setSavedCustomThemes] = useState<SavedCustomTheme[]>(loadSavedCustomThemes);
   const [themeEditorOpen, setThemeEditorOpen] = useState(false);
@@ -656,7 +691,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setTextScale = useCallback((scale: number) => {
-    const clamped = Number(Math.min(1.5, Math.max(0.85, scale)).toFixed(2));
+    const clamped = Number(Math.min(2.0, Math.max(0.85, scale)).toFixed(2));
     setTextScaleState(clamped);
     try {
       window.localStorage.setItem(TEXT_SCALE_STORAGE_KEY, String(clamped));
@@ -709,7 +744,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       setColorMode(found.colorMode);
       setSciFiMode(found.id !== 'atkinson_accessible');
       try {
-        window.localStorage.setItem('studytrack_color_mode_v2', found.colorMode);
+        window.localStorage.setItem('studytrack_color_mode_v3', found.colorMode);
       } catch {
         // ignore
       }
@@ -754,7 +789,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       if (!found) return;
       setColorMode(found.colorMode);
       try {
-        window.localStorage.setItem('studytrack_color_mode_v2', found.colorMode);
+        window.localStorage.setItem('studytrack_color_mode_v3', found.colorMode);
       } catch {
         // ignore
       }
@@ -944,21 +979,63 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     setColorMode((prev) => {
       const next = prev === 'dark' ? 'light' : 'dark';
       try {
-        window.localStorage.setItem('studytrack_color_mode_v2', next);
+        window.localStorage.setItem('studytrack_color_mode_v3', next);
+        window.localStorage.setItem('studytrack_ivory_editorial_migrated_v1', '1');
       } catch {
         // ignore
       }
+      setThemeConfig((curr) => {
+        const currPreset = THEME_PRESETS.find((p) => p.id === curr.presetId);
+        if (currPreset && currPreset.colorMode !== next) {
+          const targetPreset =
+            next === 'light'
+              ? THEME_PRESETS.find((p) => p.id === 'ivory_gold_editorial') || THEME_PRESETS[0]
+              : THEME_PRESETS.find((p) => p.id === 'obsidian_gold') || THEME_PRESETS[1];
+          const switched: ThemeConfig = { presetId: targetPreset.id, ...targetPreset.config };
+          persistThemeConfig(switched);
+          return switched;
+        }
+        return curr;
+      });
       announce(next === 'dark' ? 'Dark mode enabled.' : 'Light mode enabled.');
       return next;
     });
-  }, [announce]);
+  }, [announce, persistThemeConfig]);
 
   const hydrateAccessibilityPreferences = useCallback(
     (prefs: AccessibilityPreferenceSyncPayload) => {
-      if (prefs.colorMode === 'light' || prefs.colorMode === 'dark') {
-        setColorMode(prefs.colorMode);
+      let alreadyMigrated = false;
+      try {
+        alreadyMigrated =
+          window.localStorage.getItem('studytrack_ivory_editorial_migrated_v1') === '1';
+      } catch {
+        alreadyMigrated = false;
+      }
+
+      const isLegacyPreEditorial =
+        !alreadyMigrated &&
+        (!prefs.themePresetId ||
+          prefs.themePresetId === 'sci_fi_cobalt' ||
+          prefs.themePresetId === 'obsidian_gold');
+
+      if (!alreadyMigrated) {
         try {
-          window.localStorage.setItem('studytrack_color_mode_v2', prefs.colorMode);
+          window.localStorage.setItem('studytrack_ivory_editorial_migrated_v1', '1');
+        } catch {
+          // ignore
+        }
+      }
+
+      const targetColorMode: 'light' | 'dark' | undefined = isLegacyPreEditorial
+        ? 'light'
+        : prefs.colorMode === 'light' || prefs.colorMode === 'dark'
+          ? prefs.colorMode
+          : undefined;
+
+      if (targetColorMode) {
+        setColorMode(targetColorMode);
+        try {
+          window.localStorage.setItem('studytrack_color_mode_v3', targetColorMode);
         } catch {
           // ignore
         }
@@ -996,8 +1073,12 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
           ? (prefs.fontTheme as ThemeFontStyle)
           : undefined;
 
-      const matchedPreset = prefs.themePresetId
-        ? THEME_PRESETS.find((p) => p.id === prefs.themePresetId)
+      const resolvedPresetId = isLegacyPreEditorial
+        ? 'ivory_gold_editorial'
+        : prefs.themePresetId;
+
+      const matchedPreset = resolvedPresetId
+        ? THEME_PRESETS.find((p) => p.id === resolvedPresetId)
         : undefined;
 
       if (matchedPreset || nextFont) {
@@ -1113,12 +1194,12 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       const nav = voiceActionsRef.current.onNavigateTab;
       if (/(go to|open|show)?\s*(overview|home|dashboard)/.test(lower)) {
         nav?.('overview');
-        feedback('Opened Overview home.');
+        feedback('Opened Home overview.');
         return;
       }
       if (/(go to|open|show)?\s*(classwork|assignments|tasks|homework)/.test(lower)) {
         nav?.('classwork');
-        feedback('Opened Classwork tasks.');
+        feedback('Opened Schedule and Classwork.');
         return;
       }
       if (/(go to|open|show)?\s*(resources|developer library|coding links)/.test(lower)) {
@@ -1138,37 +1219,37 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       }
       if (/(go to|open|show)?\s*(study roadmap|roadmap|study plan)/.test(lower)) {
         nav?.('tutor', 'roadmap');
-        feedback('Opened Study Roadmap.');
+        feedback('Opened Study Roadmaps.');
         return;
       }
       if (/(go to|open|show)?\s*(audio lesson|podcast|listen)/.test(lower)) {
         nav?.('tutor', 'audio');
-        feedback('Opened Audio Lesson Studio.');
+        feedback('Opened Audio Story Coach.');
         return;
       }
       if (/(go to|open|show)?\s*(shorts|tiktok|feed|reels)/.test(lower)) {
         nav?.('tutor', 'shorts');
-        feedback('Opened Bite-Sized Study Feed.');
+        feedback('Opened Study Shorts Feed.');
         return;
       }
-      if (/(go to|open|show)?\s*(tutor|study sets|flashcards|quiz)/.test(lower)) {
+      if (/(go to|open|show)?\s*(tutor|study sets|flashcards|quiz|study studio)/.test(lower)) {
         nav?.('tutor', 'studysets');
-        feedback('Opened Tutor and Study Sets.');
+        feedback('Opened Study Studio.');
         return;
       }
       if (/(go to|open|show)?\s*(visual lab|3d|hologram|anatomy|code preview)/.test(lower)) {
         nav?.('studio');
-        feedback('Opened 3D Visual Lab.');
+        feedback('Opened 3D and Code Lab.');
         return;
       }
       if (/(go to|open|show)?\s*(meetings|live class|zoom|google meet)/.test(lower)) {
         nav?.('meetings');
-        feedback('Opened Live Meetings.');
+        feedback('Opened Live Meetings in Schedule.');
         return;
       }
       if (/(go to|open|show)?\s*(schedule|calendar|gmail|workspace)/.test(lower)) {
         nav?.('workspace', lower.includes('gmail') ? 'gmail' : 'schedule');
-        feedback('Opened Workspace schedule.');
+        feedback('Opened Schedule and Calendar.');
         return;
       }
 
@@ -1187,7 +1268,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       if (/dark mode|switch to dark|night mode/.test(lower)) {
         setColorMode('dark');
         try {
-          window.localStorage.setItem('studytrack_color_mode_v2', 'dark');
+          window.localStorage.setItem('studytrack_color_mode_v3', 'dark');
         } catch {
           // ignore
         }
@@ -1197,7 +1278,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       if (/light mode|switch to light|day mode/.test(lower)) {
         setColorMode('light');
         try {
-          window.localStorage.setItem('studytrack_color_mode_v2', 'light');
+          window.localStorage.setItem('studytrack_color_mode_v3', 'light');
         } catch {
           // ignore
         }
@@ -1485,7 +1566,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     root.classList.toggle('dark', colorMode === 'dark');
     root.classList.toggle('scifi-theme', sciFiMode && !simplifiedFocusMode);
 
-    // Smooth adjustable root font size (85% - 150%)
+    // Smooth adjustable root font size (85% - 200% WCAG 2.2 AA)
     root.style.fontSize = `${Math.round(textScale * 100)}%`;
 
     try {
@@ -1632,6 +1713,35 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     };
   }, [stopSpeaking]);
 
+  const applyAccessibilityProfile = useCallback(
+    (profile: 'easy_read' | 'hands_free' | 'high_visibility') => {
+      if (profile === 'easy_read') {
+        setDyslexiaFriendly(true);
+        setReducedMotion(true);
+        updateThemeConfig({ fontTheme: 'lexend_clear' });
+        announce('Easy-Read dyslexia profile enabled.');
+      } else if (profile === 'hands_free') {
+        setTalkBackEnabled(true);
+        if (voiceNavSupported) {
+          setVoiceNavEnabled(true);
+        }
+        announce('Hands-Free voice navigation and TalkBack enabled.');
+      } else if (profile === 'high_visibility') {
+        setHighContrast(true);
+        setTextScale(1.25);
+        announce('High Visibility contrast and 125 percent text size enabled.');
+      }
+    },
+    [
+      announce,
+      setTalkBackEnabled,
+      setTextScale,
+      setVoiceNavEnabled,
+      updateThemeConfig,
+      voiceNavSupported,
+    ],
+  );
+
   return (
     <AccessibilityContext.Provider
       value={{
@@ -1686,6 +1796,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
         lastVoiceCommandFeedback,
         registerVoiceActions,
         hydrateAccessibilityPreferences,
+        applyAccessibilityProfile,
       }}
     >
       {children}

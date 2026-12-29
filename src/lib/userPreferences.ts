@@ -1,6 +1,6 @@
 import type { UserStudyPreferences } from '../types';
 
-export const USER_PREFS_STORAGE_KEY = 'studytrack_user_prefs_v1';
+export const USER_PREFS_STORAGE_KEY = 'studytrack_user_prefs_v2';
 
 export const DEFAULT_USER_PREFERENCES: UserStudyPreferences = {
   shortsVibe: 'hype_mc',
@@ -11,8 +11,8 @@ export const DEFAULT_USER_PREFERENCES: UserStudyPreferences = {
   shortsLikedIds: [],
   shortsSavedIds: [],
   quizMasteryUntil100: true,
-  colorMode: 'dark',
-  themePresetId: 'obsidian_gold',
+  colorMode: 'light',
+  themePresetId: 'ivory_gold_editorial',
   fontTheme: 'modern',
   textScale: 1,
   speechRate: 1,
@@ -20,6 +20,9 @@ export const DEFAULT_USER_PREFERENCES: UserStudyPreferences = {
   highContrast: false,
   simplifiedFocusMode: false,
   reducedMotion: false,
+  powerToolsEnabled: false,
+  firstWinCompleted: false,
+  preferredLearningVibe: 'visual',
 };
 
 export function sanitizeUserPreferences(
@@ -34,6 +37,13 @@ export function sanitizeUserPreferences(
       ? src.shortsVibe
       : 'hype_mc';
 
+  const validLearningVibe =
+    src.preferredLearningVibe === 'auditory' ||
+    src.preferredLearningVibe === 'hands_on' ||
+    src.preferredLearningVibe === 'reading'
+      ? src.preferredLearningVibe
+      : 'visual';
+
   return {
     shortsVibe: validVibe,
     shortsAutoSpeak: Boolean(src.shortsAutoSpeak),
@@ -47,15 +57,18 @@ export function sanitizeUserPreferences(
       ? Array.from(new Set(src.shortsSavedIds.map(String))).slice(0, 120)
       : [],
     quizMasteryUntil100: src.quizMasteryUntil100 !== false,
-    colorMode: src.colorMode === 'light' ? 'light' : 'dark',
-    themePresetId: String(src.themePresetId || 'obsidian_gold').slice(0, 80) || 'obsidian_gold',
+    colorMode: src.colorMode === 'dark' ? 'dark' : 'light',
+    themePresetId: String(src.themePresetId || 'ivory_gold_editorial').slice(0, 80) || 'ivory_gold_editorial',
     fontTheme: String(src.fontTheme || 'modern').slice(0, 40) || 'modern',
-    textScale: Math.max(0.85, Math.min(1.5, Number(src.textScale) || 1)),
+    textScale: Math.max(0.85, Math.min(2.0, Number(src.textScale) || 1)),
     speechRate: Math.max(0.75, Math.min(2.0, Number(src.speechRate) || 1)),
     dyslexiaFriendly: Boolean(src.dyslexiaFriendly),
     highContrast: Boolean(src.highContrast),
     simplifiedFocusMode: Boolean(src.simplifiedFocusMode),
     reducedMotion: Boolean(src.reducedMotion),
+    powerToolsEnabled: Boolean(src.powerToolsEnabled),
+    firstWinCompleted: Boolean(src.firstWinCompleted),
+    preferredLearningVibe: validLearningVibe,
   };
 }
 

@@ -180,6 +180,7 @@ export function LibraryView({
   onRecordPracticeXp,
   powerToolsEnabled = false,
 }: LibraryViewProps) {
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadKind, setUploadKind] = useState<'lecture' | 'module' | 'screenshot'>('lecture');
   const [courseChoice, setCourseChoice] = useState('AUTO');
   const [titleInput, setTitleInput] = useState('');
@@ -829,11 +830,10 @@ export function LibraryView({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">
-            Study Library, Snip Studio &amp; Smart Notebook
+            My Library
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Organize Zoom recordings and modules, capture or record screens with annotations, and
-            save auto-formatted Code Cards, Checklists, and Reminders.
+            Your courses, study materials, notes and recordings.
           </p>
         </div>
 
@@ -876,7 +876,7 @@ export function LibraryView({
             </button>
           )}
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg min-w-0">
             <button
               type="button"
               onClick={() => setLibrarySubTab('materials')}
@@ -897,7 +897,7 @@ export function LibraryView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Knowledge &amp; Mastery Library
+              Mastery Library
             </button>
             <button
               type="button"
@@ -908,7 +908,7 @@ export function LibraryView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Databases &amp; Scholarships
+              Research &amp; Scholarships
             </button>
             <button
               type="button"
@@ -930,7 +930,7 @@ export function LibraryView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Snip &amp; Record Studio
+              Snip Studio
             </button>
             <button
               type="button"
@@ -1161,12 +1161,20 @@ export function LibraryView({
       )}
 
       {librarySubTab === 'materials' && (
-        <div className="space-y-8">
+        <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-slate-900">Study materials</h2>
+        <button type="button" aria-expanded={uploadOpen} aria-controls="library-upload-panel" onClick={() => setUploadOpen(!uploadOpen)} className="study-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold">
+          {uploadOpen ? <X className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
+          {uploadOpen ? "Close upload" : "Upload"}
+        </button>
+      </div>
+      <div id="library-upload-panel" hidden={!uploadOpen}>
       {/* Unified Upload, Screenshot OCR & Auto-Tagging Card */}
       <form
         onSubmit={handleUploadSubmit}
         onPaste={handlePasteScreenshot}
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+        className="bg-white border border-slate-200 rounded-xl p-3 sm:p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -1283,7 +1291,7 @@ export function LibraryView({
                   e.preventDefault();
                   appendScreenshots(Array.from(e.dataTransfer.files || []));
                 }}
-                className="flex flex-col items-center justify-center border border-dashed border-slate-300 hover:border-blue-600 rounded-xl p-6 bg-slate-50/70 cursor-pointer transition-colors text-center"
+                className="flex flex-col items-center justify-center border border-dashed border-slate-300 hover:border-blue-600 rounded-xl p-6 study-upload-zone cursor-pointer transition-colors text-center"
               >
                 <ImageIcon className="w-6 h-6 text-blue-700 mb-2" />
                 <span className="text-sm font-medium text-slate-800">
@@ -1350,7 +1358,7 @@ export function LibraryView({
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <label className="flex flex-col items-center justify-center border border-dashed border-slate-300 hover:border-blue-600 rounded-xl p-5 bg-slate-50/70 cursor-pointer transition-colors text-center">
+            <label className="flex flex-col items-center justify-center border border-dashed border-slate-300 hover:border-blue-600 rounded-xl p-5 study-upload-zone cursor-pointer transition-colors text-center">
               <Upload className="w-6 h-6 text-slate-500 mb-2" />
               <span className="text-sm font-medium text-slate-800">
                 {selectedFile
@@ -1545,6 +1553,7 @@ export function LibraryView({
           </div>
         )}
       </form>
+      </div>
 
       {/* Search & Keyword Filter Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
@@ -1555,7 +1564,7 @@ export function LibraryView({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by keyword tag, module topic, course code, or filename..."
+              aria-label="Search study materials" placeholder="Search materials…"
               className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
             />
           </div>
@@ -1651,7 +1660,7 @@ export function LibraryView({
                             <div
                               key={`${item.kind}-${item.data.id}`}
                               className={`rounded-lg p-2.5 flex items-start justify-between gap-2 transition-colors ${
-                                isSelected ? 'bg-blue-50/80' : 'hover:bg-slate-50'
+                                isSelected ? 'study-selected-material' : 'hover:bg-slate-50'
                               }`}
                             >
                               <button

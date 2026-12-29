@@ -1564,7 +1564,7 @@ function StudyTrackWorkspace() {
                 setMobileMenuOpen(false);
                 setActiveTab('overview');
               }}
-              className="inline-flex items-center gap-2 text-lg sm:text-xl font-editorial font-bold tracking-tight text-stone-900 dark:text-white whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 text-base sm:text-xl font-editorial font-bold tracking-tight text-stone-900 dark:text-white whitespace-nowrap shrink-0"
             >
               <span ref={orbIconRef} aria-hidden="true" className="inline-flex items-center">
                 <svg
@@ -1714,7 +1714,7 @@ function StudyTrackWorkspace() {
                 className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#DFD2B5] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-stone-800 dark:text-slate-100"
               >
                 {colorMode === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-amber-700" />}
-                <span>{colorMode === 'dark' ? 'Ivory Light' : 'Dark Mode'}</span>
+                <span>{colorMode === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
               </button>
 
               <button
@@ -1802,7 +1802,7 @@ function StudyTrackWorkspace() {
         id="main-content"
         data-tour="main-workspace"
         tabIndex={-1}
-        className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-24 md:pb-8 focus:outline-none"
+        className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8 focus:outline-none"
       >
         {globalError && (
           <div
@@ -2428,7 +2428,7 @@ function StudyTrackWorkspace() {
       {/* Floating 5-Slot Mobile Bottom Navigation Dock (Home | Study | + Drop | Library | Schedule) */}
       <nav
         aria-label="Mobile Quick Navigation Dock"
-        className="md:hidden fixed bottom-2 inset-x-3 z-40 rounded-2xl bg-[#16130E]/96 text-stone-300 border border-amber-400/40 shadow-[0_14px_38px_rgba(28,22,11,0.45)] backdrop-blur-xl px-2 py-1"
+        className="study-mobile-dock md:hidden fixed inset-x-3 z-40 rounded-2xl px-2 py-1"
       >
         <div className="grid grid-cols-5 items-center gap-1">
           <button
@@ -2470,7 +2470,7 @@ function StudyTrackWorkspace() {
             type="button"
             onClick={() => setDropModalOpen(true)}
             aria-label="Drop anything or upload study material"
-            className="mx-auto -mt-4 w-13 h-13 aspect-square rounded-full gold-metallic-btn font-bold text-[10px] flex flex-col items-center justify-center gap-0.5 shadow-[0_8px_22px_rgba(180,126,24,0.55)] border-[3px] border-[#FAF7F0] dark:border-slate-900 active:scale-95 transition-transform shrink-0"
+            className="study-drop-button mx-auto w-11 h-11 aspect-square rounded-xl gold-metallic-btn font-bold text-[10px] flex flex-col items-center justify-center gap-0.5 border active:scale-95 transition-transform shrink-0"
           >
             <FileUp className="w-4 h-4 stroke-[2.3]" />
             <span>Drop</span>

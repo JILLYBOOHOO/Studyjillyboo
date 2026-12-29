@@ -928,3 +928,176 @@ html.low-data-mode main .bg-white {
   user-select: none;
 }
 
+
+/* Signature-family design tokens. Existing custom/legacy themes remain independently editable. */
+:root {
+  color-scheme: light dark;
+  --study-bg: #ffffff;
+  --study-panel: #ffffff;
+  --study-subtle: #f6f5f2;
+  --study-text: #1c1917;
+  --study-muted: #625c55;
+  --study-border: #92887a;
+  --study-accent: #80602e;
+  --study-primary: #24211d;
+  --study-on-primary: #ffffff;
+  --study-selected: #efe6d5;
+}
+html.dark {
+  --study-bg: #121212;
+  --study-panel: #1e1e1e;
+  --study-subtle: #292929;
+  --study-text: #f8f5ed;
+  --study-muted: #c1bcb4;
+  --study-border: #80776b;
+  --study-accent: #d7bb82;
+  --study-primary: #d7bb82;
+  --study-on-primary: #171717;
+  --study-selected: #403624;
+}
+html[data-theme-family="minimal"] {
+  --study-subtle: #f3f3f3;
+  --study-muted: #555555;
+  --study-border: #909090;
+  --study-accent: #222222;
+  --study-primary: #171717;
+  --study-selected: #e6e6e6;
+}
+html.dark[data-theme-family="minimal"] {
+  --study-subtle: #303030;
+  --study-muted: #c2c2c2;
+  --study-border: #888888;
+  --study-accent: #f5f5f5;
+  --study-primary: #f5f5f5;
+  --study-selected: #383838;
+}
+html[data-theme-family="nexus"] {
+  --study-bg: #f4f6ff;
+  --study-panel: #ffffff;
+  --study-subtle: #e9edfa;
+  --study-text: #17213a;
+  --study-muted: #465673;
+  --study-border: #7885a4;
+  --study-accent: #2548a1;
+  --study-primary: #304caa;
+  --study-on-primary: #ffffff;
+  --study-selected: #dce7ff;
+}
+html.dark[data-theme-family="nexus"] {
+  --study-bg: #080b19;
+  --study-panel: #131a30;
+  --study-subtle: #202c49;
+  --study-text: #eaf4ff;
+  --study-muted: #b8c7e1;
+  --study-border: #7786a6;
+  --study-accent: #67e8f9;
+  --study-primary: #67e8f9;
+  --study-on-primary: #0a1424;
+  --study-selected: #24435a;
+}
+
+/* Pair the background and foreground explicitly, including dark Library selection. */
+.study-upload-zone,
+.study-selected-material {
+  background: var(--study-subtle);
+  color: var(--study-text);
+}
+.study-selected-material {
+  background: var(--study-selected);
+  outline: 1px solid var(--study-border);
+  outline-offset: -1px;
+}
+.study-primary {
+  background: var(--study-primary);
+  color: var(--study-on-primary);
+  border: 1px solid var(--study-border);
+}
+.study-mobile-dock {
+  bottom: max(.5rem, env(safe-area-inset-bottom));
+  background: var(--study-panel);
+  color: var(--study-text);
+  border: 1px solid var(--study-border);
+  box-shadow: 0 5px 20px #0000001a;
+}
+.study-mobile-dock button:not(.study-drop-button) {
+  color: var(--study-muted);
+  min-width: 0;
+  min-height: 44px;
+}
+.study-mobile-dock button[aria-current="page"] {
+  color: var(--study-text);
+  background: var(--study-selected);
+  border: 1px solid var(--study-border);
+  box-shadow: none;
+}
+
+/* Shared surfaces are neutral in the calm families. Existing component
+   classes are bridged here while individual workspaces migrate to tokens. */
+html:is([data-theme-family="maison"],[data-theme-family="minimal"]):not([data-custom-palette="on"]):not(.wcag-high-contrast) body {
+  color: var(--study-text);
+}
+html:is([data-theme-family="maison"],[data-theme-family="minimal"]):not([data-custom-palette="on"]):not(.wcag-high-contrast) :is(.ivory-card,.ivory-marble-card,.ivory-header-surface,.glass-surface) {
+  background: var(--study-panel);
+  color: var(--study-text);
+  border-color: var(--study-border);
+  box-shadow: none;
+}
+html:is([data-theme-family="maison"],[data-theme-family="minimal"]):not([data-custom-palette="on"]):not(.wcag-high-contrast) .ivory-hero-card {
+  background: var(--study-subtle);
+  border-color: var(--study-border);
+  box-shadow: none;
+}
+html:is([data-theme-family="maison"],[data-theme-family="minimal"]):not(.wcag-high-contrast) :is(.gold-metallic-btn,.gold-foil-badge) {
+  background: var(--study-primary);
+  color: var(--study-on-primary);
+  border-color: var(--study-border);
+  box-shadow: none;
+}
+html:is([data-theme-family="maison"],[data-theme-family="minimal"]):not([data-custom-palette="on"]):not(.wcag-high-contrast) :is(.gold-text,.neon-gradient-text) {
+  background: none;
+  color: var(--study-accent);
+}
+html:is([data-theme-family="maison"],[data-theme-family="minimal"]):not(.scifi-theme) .neon-gradient-bar {
+  background: var(--study-accent);
+  animation: none;
+}
+html.dark:is([data-theme-family="maison"],[data-theme-family="minimal"]):not([data-custom-palette="on"]):not(.wcag-high-contrast) :is(.bg-white,.bg-slate-50,.bg-slate-50\/70,.bg-slate-900,.bg-slate-950) {
+  background-color: var(--study-panel);
+}
+html.dark:is([data-theme-family="maison"],[data-theme-family="minimal"]):not([data-custom-palette="on"]):not(.wcag-high-contrast) :is(.bg-slate-100,.bg-blue-50\/80) {
+  background-color: var(--study-subtle);
+}
+html:is([data-theme-family="maison"],[data-theme-family="minimal"]):not([data-custom-palette="on"]):not(.wcag-high-contrast) :is(button.bg-blue-700,button.bg-blue-600) {
+  background: var(--study-primary);
+  color: var(--study-on-primary);
+}
+html:is([data-theme-family="maison"],[data-theme-family="minimal"]):not([data-custom-palette="on"]):not(.wcag-high-contrast) :is(.text-blue-700,.text-blue-800,.text-cyan-600,.text-amber-700,.text-amber-800) {
+  color: var(--study-accent);
+}
+html[data-theme-family="minimal"]:not(.wcag-high-contrast) .font-editorial {
+  font-family: var(--font-display);
+}
+html[data-theme-family="minimal"]:not(.wcag-high-contrast) .ivory-header-surface > div:first-child {
+  background: var(--study-border);
+}
+html[data-theme-family="nexus"]:not(.wcag-high-contrast) :is(.ivory-card,.ivory-hero-card,.ivory-header-surface) {
+  background: var(--study-panel);
+  border-color: var(--study-border);
+}
+html[data-theme-family="nexus"]:not(.wcag-high-contrast) .gold-metallic-btn {
+  background: var(--study-primary);
+  color: var(--study-on-primary);
+  border-color: var(--study-border);
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  .study-mobile-dock, .study-primary, .study-upload-zone, .study-selected-material {
+    border: 1px solid CanvasText;
+  }
+  .study-mobile-dock button[aria-current="page"] { outline: 2px solid Highlight; }
+}
+html:is([data-theme-family="maison"],[data-theme-family="minimal"],[data-theme-family="nexus"]):not(.wcag-high-contrast) [role="radio"][aria-checked="true"] {
+  background: var(--study-selected);
+  color: var(--study-text);
+  border-color: var(--study-border);
+}

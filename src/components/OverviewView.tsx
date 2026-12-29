@@ -1176,11 +1176,28 @@ export function OverviewView({
           </svg>
         </div>
 
+        {/* Row 4: 6 Quick-Capture Action Tiles (Single 6-across strip matching Mockup 1) */}
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+          {quickCaptureActions.map((act) => (
+            <button
+              key={act.id}
+              type="button"
+              onClick={act.onClick}
+              className="ivory-card rounded-xl sm:rounded-2xl px-1 sm:px-2 py-2 flex flex-col items-center justify-center gap-1 text-center min-h-[54px] hover:border-amber-600/60 transition-colors"
+            >
+              {act.icon}
+              <span className="text-[9.5px] sm:text-[11px] font-semibold text-stone-800 dark:text-slate-100 leading-[1.12] line-clamp-2 max-w-full">
+                {act.label}
+              </span>
+            </button>
+          ))}
+        </div>
+
         {/* Row 2: Horizontal Hero Card even on mobile — START HERE · Upload Your Syllabus */}
         <div className="ivory-hero-card rounded-2xl sm:rounded-3xl p-3 sm:p-6 overflow-hidden">
           <div className="grid grid-cols-12 gap-2.5 sm:gap-6 items-center">
             {/* Custom Vector Illustration: Mortarboard Cap, Bound Books & Syllabus Card */}
-            <div className="col-span-5 flex items-center justify-center">
+            <div className="col-span-4 sm:col-span-5 flex items-center justify-center">
               <svg
                 viewBox="0 0 260 170"
                 className="w-full max-w-[144px] sm:max-w-[235px] h-auto drop-shadow-[0_10px_18px_rgba(92,70,28,0.16)]"
@@ -1235,7 +1252,7 @@ export function OverviewView({
             </div>
 
             {/* Hero Copy + Primary Dark/Gold Action Button */}
-            <div className="col-span-7 space-y-1.5 sm:space-y-2.5 text-left min-w-0">
+            <div className="col-span-8 sm:col-span-7 space-y-1.5 sm:space-y-2.5 text-left min-w-0">
               <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.16em] text-amber-800 dark:text-amber-300">
                 Start Here
               </p>
@@ -1252,10 +1269,10 @@ export function OverviewView({
                   onClick={() =>
                     onOpenGlobalDrop ? onOpenGlobalDrop() : onNavigate('tutor', 'roadmap')
                   }
-                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-full bg-[#1C1812] hover:bg-[#2c251b] dark:bg-amber-500 dark:hover:bg-amber-400 text-[#FAF7F0] dark:text-stone-950 text-[10.5px] sm:text-sm font-semibold border border-amber-500/45 shadow-md transition-all max-w-full"
+                  className="study-primary inline-flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all max-w-full"
                 >
-                  <CloudUpload className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 dark:text-stone-950 shrink-0" />
-                  <span className="truncate">Upload Syllabus &amp; Build My Plan</span>
+                  <CloudUpload className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="whitespace-normal">Build My Study Plan</span>
                   <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 </button>
               </div>
@@ -1282,7 +1299,7 @@ export function OverviewView({
           <div
             role="radiogroup"
             aria-label="Choose your preferred learning style"
-            className="grid grid-cols-5 gap-1 sm:gap-1.5 flex-1 lg:max-w-xl"
+            className="grid grid-cols-3 min-[420px]:grid-cols-5 gap-1.5 flex-1 lg:max-w-xl"
           >
             {learningStyleOptions.map((opt) => {
               const active = preferredVibe === opt.id;
@@ -1331,23 +1348,6 @@ export function OverviewView({
               <span className="truncate max-w-full leading-none">AI Blend</span>
             </button>
           </div>
-        </div>
-
-        {/* Row 4: 6 Quick-Capture Action Tiles (Single 6-across strip matching Mockup 1) */}
-        <div className="grid grid-cols-6 gap-1 sm:gap-2">
-          {quickCaptureActions.map((act) => (
-            <button
-              key={act.id}
-              type="button"
-              onClick={act.onClick}
-              className="ivory-card rounded-xl sm:rounded-2xl px-1 sm:px-2 py-2 flex flex-col items-center justify-center gap-1 text-center min-h-[54px] hover:border-amber-600/60 transition-colors"
-            >
-              {act.icon}
-              <span className="text-[9.5px] sm:text-[11px] font-semibold text-stone-800 dark:text-slate-100 leading-[1.12] line-clamp-2 max-w-full">
-                {act.label}
-              </span>
-            </button>
-          ))}
         </div>
 
         {/* Row 5: Unified Input Prompt Bar ("Ask, paste, or drop anything...") */}
@@ -1582,7 +1582,7 @@ export function OverviewView({
           </button>
         </div>
 
-        <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+        <div className="grid grid-cols-3 min-[420px]:grid-cols-5 gap-2 sm:gap-2.5">
           {visibleToolTiles.map((tile) => (
             <button
               key={tile.id}

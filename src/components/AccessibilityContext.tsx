@@ -40,7 +40,10 @@ export type ThemeFontStyle =
   | 'cyber_mono';
 export type IconPackStyle = 'lucide_neon' | 'emoji_playful' | 'minimal_mono';
 
+export type ThemeFamily = 'maison' | 'minimal' | 'nexus' | 'custom';
+
 export interface ThemeConfig {
+  family?: ThemeFamily;
   presetId: string;
   backgroundMode: ThemeBackgroundMode;
   solidColor: string;
@@ -111,12 +114,13 @@ export interface AccessibilityPreferenceSyncPayload {
 export const THEME_PRESETS: ThemePresetDefinition[] = [
   {
     id: 'ivory_gold_editorial',
-    name: 'Warm Ivory & Champagne Gold',
-    tagline: 'Editorial alabaster paper, champagne gold accents & crisp serif headings',
+    name: 'Maison · Ivory & Champagne',
+    tagline: 'White canvas, warm ivory details and refined champagne gold',
     colorMode: 'light',
     config: {
-      backgroundMode: 'gradient',
-      solidColor: '#faf7f0',
+      family: 'maison',
+      backgroundMode: 'solid',
+      solidColor: '#ffffff',
       gradientColor1: '#fcfaf4',
       gradientColor2: '#f6f0e3',
       gradientColor3: '#faf6ec',
@@ -127,30 +131,179 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       backgroundDimOpacity: 0,
       backgroundBlurPx: 0,
       surfaceStyle: 'glass',
-      glassBlurPx: 14,
-      glassOpacity: 0.92,
-      neonPrimary: '#b45309',
-      neonSecondary: '#d4af37',
+      glassBlurPx: 0,
+      glassOpacity: 0.96,
+      neonPrimary: '#80602e',
+      neonSecondary: '#b69a60',
       metallicGoldAccents: true,
       cyberGridOverlay: false,
       cursorParticleStyle: 'off',
       cursorParticleDensity: 4,
-      fontTheme: 'modern',
-      iconPack: 'lucide_neon',
+      fontTheme: 'editorial_serif',
+      iconPack: 'minimal_mono',
       customIcons: {},
       customPaletteEnabled: false,
-      surfaceColor: '#fffdf9',
+      surfaceColor: '#ffffff',
       textColor: '#1c1917',
-      accentColor: '#b45309',
+      accentColor: '#80602e',
+      enforceWcagContrast: true,
+    },
+  },
+  {
+    id: 'maison_noir',
+    name: 'Maison · Noir & Gold',
+    tagline: 'Black, charcoal and muted champagne gold',
+    colorMode: 'dark',
+    config: {
+      family: 'maison',
+      backgroundMode: 'solid',
+      solidColor: '#121212',
+      gradientColor1: '#fcfaf4',
+      gradientColor2: '#f6f0e3',
+      gradientColor3: '#faf6ec',
+      gradientAngle: 155,
+      animatedGradient: false,
+      backgroundImageUrl: '',
+      backgroundVideoUrl: '',
+      backgroundDimOpacity: 0,
+      backgroundBlurPx: 0,
+      surfaceStyle: 'glass',
+      glassBlurPx: 0,
+      glassOpacity: 0.96,
+      neonPrimary: '#d7bb82',
+      neonSecondary: '#b69a60',
+      metallicGoldAccents: true,
+      cyberGridOverlay: false,
+      cursorParticleStyle: 'off',
+      cursorParticleDensity: 4,
+      fontTheme: 'editorial_serif',
+      iconPack: 'minimal_mono',
+      customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#1e1e1e',
+      textColor: '#f8f5ed',
+      accentColor: '#d7bb82',
+      enforceWcagContrast: true,
+    },
+  },
+  {
+    id: 'minimal_light',
+    name: 'Minimal · White',
+    tagline: 'White, grey and black without decorative effects',
+    colorMode: 'light',
+    config: {
+      family: 'minimal',
+      backgroundMode: 'solid',
+      solidColor: '#ffffff',
+      gradientColor1: '#fcfaf4',
+      gradientColor2: '#f6f0e3',
+      gradientColor3: '#faf6ec',
+      gradientAngle: 155,
+      animatedGradient: false,
+      backgroundImageUrl: '',
+      backgroundVideoUrl: '',
+      backgroundDimOpacity: 0,
+      backgroundBlurPx: 0,
+      surfaceStyle: 'glass',
+      glassBlurPx: 0,
+      glassOpacity: 0.96,
+      neonPrimary: '#242424',
+      neonSecondary: '#737373',
+      metallicGoldAccents: false,
+      cyberGridOverlay: false,
+      cursorParticleStyle: 'off',
+      cursorParticleDensity: 4,
+      fontTheme: 'modern',
+      iconPack: 'minimal_mono',
+      customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#ffffff',
+      textColor: '#171717',
+      accentColor: '#242424',
+      enforceWcagContrast: true,
+    },
+  },
+  {
+    id: 'minimal_dark',
+    name: 'Minimal · Black',
+    tagline: 'Neutral charcoal and high contrast monochrome',
+    colorMode: 'dark',
+    config: {
+      family: 'minimal',
+      backgroundMode: 'solid',
+      solidColor: '#111111',
+      gradientColor1: '#fcfaf4',
+      gradientColor2: '#f6f0e3',
+      gradientColor3: '#faf6ec',
+      gradientAngle: 155,
+      animatedGradient: false,
+      backgroundImageUrl: '',
+      backgroundVideoUrl: '',
+      backgroundDimOpacity: 0,
+      backgroundBlurPx: 0,
+      surfaceStyle: 'glass',
+      glassBlurPx: 0,
+      glassOpacity: 0.96,
+      neonPrimary: '#eeeeee',
+      neonSecondary: '#a3a3a3',
+      metallicGoldAccents: false,
+      cyberGridOverlay: false,
+      cursorParticleStyle: 'off',
+      cursorParticleDensity: 4,
+      fontTheme: 'modern',
+      iconPack: 'minimal_mono',
+      customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#1d1d1d',
+      textColor: '#f5f5f5',
+      accentColor: '#eeeeee',
+      enforceWcagContrast: true,
+    },
+  },
+  {
+    id: 'nexus_light',
+    name: 'Nexus · Daylight',
+    tagline: 'Clean light surfaces with cyan and violet accents',
+    colorMode: 'light',
+    config: {
+      family: 'nexus',
+      backgroundMode: 'solid',
+      solidColor: '#f4f6ff',
+      gradientColor1: '#fcfaf4',
+      gradientColor2: '#f6f0e3',
+      gradientColor3: '#faf6ec',
+      gradientAngle: 155,
+      animatedGradient: false,
+      backgroundImageUrl: '',
+      backgroundVideoUrl: '',
+      backgroundDimOpacity: 0,
+      backgroundBlurPx: 0,
+      surfaceStyle: 'glass',
+      glassBlurPx: 0,
+      glassOpacity: 0.96,
+      neonPrimary: '#2450a0',
+      neonSecondary: '#7c3aed',
+      metallicGoldAccents: false,
+      cyberGridOverlay: false,
+      cursorParticleStyle: 'off',
+      cursorParticleDensity: 4,
+      fontTheme: 'modern',
+      iconPack: 'minimal_mono',
+      customIcons: {},
+      customPaletteEnabled: false,
+      surfaceColor: '#ffffff',
+      textColor: '#17213a',
+      accentColor: '#2450a0',
       enforceWcagContrast: true,
     },
   },
   {
     id: 'obsidian_gold',
-    name: 'Obsidian Gold Neon',
-    tagline: 'Deep obsidian, cyan glow & metallic gold accents',
+    name: 'Nexus · Cyber Neon',
+    tagline: 'Deep midnight, electric cyan, violet glow and animated effects',
     colorMode: 'dark',
     config: {
+      family: 'nexus',
       backgroundMode: 'gradient',
       solidColor: '#050814',
       gradientColor1: '#040712',
@@ -167,7 +320,7 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
       glassOpacity: 0.76,
       neonPrimary: '#22d3ee',
       neonSecondary: '#a855f7',
-      metallicGoldAccents: true,
+      metallicGoldAccents: false,
       cyberGridOverlay: true,
       cursorParticleStyle: 'neon_sparks',
       cursorParticleDensity: 6,
@@ -435,6 +588,24 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
   },
 ];
 
+function familyForPreset(id: string): ThemeFamily {
+  if (id === 'ivory_gold_editorial' || id === 'maison_noir') return 'maison';
+  if (id === 'minimal_light' || id === 'minimal_dark') return 'minimal';
+  if (id === 'obsidian_gold' || id === 'nexus_light') return 'nexus';
+  return 'custom';
+}
+
+function pairedTheme(id: string, mode: 'light' | 'dark') {
+  const family = familyForPreset(id);
+  return family === 'custom' ? undefined : THEME_PRESETS.find(
+    (preset) => familyForPreset(preset.id) === family && preset.colorMode === mode,
+  );
+}
+
+function presetHasFx(config: ThemeConfig) {
+  return config.cyberGridOverlay || config.cursorParticleStyle !== 'off' || config.animatedGradient;
+}
+
 export const DEFAULT_THEME_CONFIG: ThemeConfig = {
   presetId: THEME_PRESETS[0].id,
   ...THEME_PRESETS[0].config,
@@ -454,6 +625,7 @@ function loadSavedThemeConfig(): ThemeConfig {
     return {
       ...DEFAULT_THEME_CONFIG,
       ...parsed,
+      family: parsed.family ?? familyForPreset(parsed.presetId ?? DEFAULT_THEME_CONFIG.presetId),
       customIcons:
         parsed.customIcons && typeof parsed.customIcons === 'object' ? parsed.customIcons : {},
     };
@@ -656,12 +828,15 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(REDUCED_MOTION_STORAGE_KEY) === '1';
   });
-  const [colorMode, setColorMode] = useState<'light' | 'dark'>(() => {
+  const [colorMode, setColorModeState] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'light';
     const saved = window.localStorage.getItem('studytrack_color_mode_v3');
-    return saved === 'dark' ? 'dark' : 'light';
+    const preset = THEME_PRESETS.find((p) => p.id === loadSavedThemeConfig().presetId);
+    return preset && familyForPreset(preset.id) !== 'custom'
+      ? preset.colorMode
+      : (saved === 'dark' ? 'dark' : 'light');
   });
-  const [sciFiMode, setSciFiMode] = useState(true);
+  const [sciFiMode, setSciFiMode] = useState(() => presetHasFx(loadSavedThemeConfig()));
   const [customCursorEnabled, setCustomCursorEnabled] = useState(false);
   const [themeConfig, setThemeConfig] = useState<ThemeConfig>(loadSavedThemeConfig);
   const [savedCustomThemes, setSavedCustomThemes] = useState<SavedCustomTheme[]>(loadSavedCustomThemes);
@@ -741,8 +916,8 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     (presetId: string) => {
       const found = THEME_PRESETS.find((p) => p.id === presetId);
       if (!found) return;
-      setColorMode(found.colorMode);
-      setSciFiMode(found.id !== 'atkinson_accessible');
+      setColorModeState(found.colorMode);
+      setSciFiMode(presetHasFx({ presetId: found.id, ...found.config }));
       try {
         window.localStorage.setItem('studytrack_color_mode_v3', found.colorMode);
       } catch {
@@ -787,13 +962,14 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       const found = savedCustomThemes.find((t) => t.id === id);
       if (!found) return;
-      setColorMode(found.colorMode);
+      setColorModeState(found.colorMode);
       try {
         window.localStorage.setItem('studytrack_color_mode_v3', found.colorMode);
       } catch {
         // ignore
       }
-      const next = { ...DEFAULT_THEME_CONFIG, ...found.config, presetId: found.id };
+      const next: ThemeConfig = { ...DEFAULT_THEME_CONFIG, ...found.config, family: found.config.family ?? familyForPreset(found.config.presetId), presetId: found.id };
+      setSciFiMode(presetHasFx(next));
       setThemeConfig(next);
       persistThemeConfig(next);
     },
@@ -816,16 +992,17 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     (jsonText: string): { ok: boolean; message: string } => {
       try {
         const parsed = JSON.parse(jsonText) as Partial<SavedCustomTheme> & Partial<ThemeConfig>;
-        const cfg: ThemeConfig = parsed.config
-          ? { ...DEFAULT_THEME_CONFIG, ...parsed.config }
-          : { ...DEFAULT_THEME_CONFIG, ...parsed };
+        const input = parsed.config ?? parsed;
+        const cfg: ThemeConfig = { ...DEFAULT_THEME_CONFIG, ...input, family: input.family ?? familyForPreset(input.presetId ?? 'custom'), presetId: 'custom' };
         const mode: 'light' | 'dark' =
           parsed.colorMode === 'light' || parsed.colorMode === 'dark'
             ? parsed.colorMode
             : getRelativeLuminance(cfg.surfaceColor) > 0.45
               ? 'light'
               : 'dark';
-        setColorMode(mode);
+        setColorModeState(mode);
+        setSciFiMode(presetHasFx(cfg));
+        try { window.localStorage.setItem('studytrack_color_mode_v3', mode); } catch { /* ignore */ }
         setThemeConfig(cfg);
         persistThemeConfig(cfg);
         const importedTheme: SavedCustomTheme = {
@@ -975,32 +1152,22 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
     [speakWithBrowser, stopSpeaking],
   );
 
+  // Keep light/dark switching inside an explicit signature family. Custom themes
+  // retain their saved configuration instead of being replaced by a legacy preset.
+  const setColorMode = useCallback((next: 'light' | 'dark') => {
+    const paired = pairedTheme(themeConfig.presetId, next);
+    if (paired && paired.id !== themeConfig.presetId) {
+      applyThemePreset(paired.id);
+    } else {
+      setColorModeState(next);
+      try { window.localStorage.setItem('studytrack_color_mode_v3', next); } catch { /* ignore */ }
+    }
+    announce(next === 'dark' ? 'Dark mode enabled.' : 'Light mode enabled.');
+  }, [announce, applyThemePreset, themeConfig.presetId]);
+
   const toggleColorMode = useCallback(() => {
-    setColorMode((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark';
-      try {
-        window.localStorage.setItem('studytrack_color_mode_v3', next);
-        window.localStorage.setItem('studytrack_ivory_editorial_migrated_v1', '1');
-      } catch {
-        // ignore
-      }
-      setThemeConfig((curr) => {
-        const currPreset = THEME_PRESETS.find((p) => p.id === curr.presetId);
-        if (currPreset && currPreset.colorMode !== next) {
-          const targetPreset =
-            next === 'light'
-              ? THEME_PRESETS.find((p) => p.id === 'ivory_gold_editorial') || THEME_PRESETS[0]
-              : THEME_PRESETS.find((p) => p.id === 'obsidian_gold') || THEME_PRESETS[1];
-          const switched: ThemeConfig = { presetId: targetPreset.id, ...targetPreset.config };
-          persistThemeConfig(switched);
-          return switched;
-        }
-        return curr;
-      });
-      announce(next === 'dark' ? 'Dark mode enabled.' : 'Light mode enabled.');
-      return next;
-    });
-  }, [announce, persistThemeConfig]);
+    setColorMode(colorMode === 'dark' ? 'light' : 'dark');
+  }, [colorMode, setColorMode]);
 
   const hydrateAccessibilityPreferences = useCallback(
     (prefs: AccessibilityPreferenceSyncPayload) => {
@@ -1015,8 +1182,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       const isLegacyPreEditorial =
         !alreadyMigrated &&
         (!prefs.themePresetId ||
-          prefs.themePresetId === 'sci_fi_cobalt' ||
-          prefs.themePresetId === 'obsidian_gold');
+          prefs.themePresetId === 'sci_fi_cobalt');
 
       if (!alreadyMigrated) {
         try {
@@ -1033,7 +1199,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
           : undefined;
 
       if (targetColorMode) {
-        setColorMode(targetColorMode);
+        setColorModeState(targetColorMode);
         try {
           window.localStorage.setItem('studytrack_color_mode_v3', targetColorMode);
         } catch {
@@ -1095,7 +1261,11 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
           return next;
         });
         if (matchedPreset) {
-          setSciFiMode(matchedPreset.id !== 'atkinson_accessible');
+          setSciFiMode(presetHasFx({ presetId: matchedPreset.id, ...matchedPreset.config }));
+          if (familyForPreset(matchedPreset.id) !== 'custom') {
+            setColorModeState(matchedPreset.colorMode);
+            try { window.localStorage.setItem('studytrack_color_mode_v3', matchedPreset.colorMode); } catch { /* ignore */ }
+          }
         }
       }
     },
@@ -1406,7 +1576,7 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
         `Heard "${phrase}". Try: "Open Library", "Dark mode", "Larger text", "Read page", or "Dictate ..."`,
       );
     },
-    [announce, setTextScale, stopSpeaking],
+    [announce, setColorMode, setTextScale, stopSpeaking],
   );
 
   // Manage continuous Web Speech Recognition when voiceNavEnabled is on
@@ -1577,6 +1747,8 @@ export function AccessibilityProvider({ children }: { children: ReactNode }) {
       // ignore storage failure
     }
 
+    root.dataset.themeFamily = themeConfig.family ?? familyForPreset(themeConfig.presetId);
+    root.style.colorScheme = colorMode;
     root.dataset.surfaceStyle = themeConfig.surfaceStyle;
     root.dataset.goldAccents = themeConfig.metallicGoldAccents ? 'on' : 'off';
     root.dataset.fontTheme = themeConfig.fontTheme || 'modern';

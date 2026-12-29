@@ -720,11 +720,11 @@ export function ThemeEditorModal() {
             </label>
           </section>
 
-          {/* 1. Curated Theme Presets + Dark / Light Mode */}
+          {/* 1. Signature Themes + Dark / Light Mode */}
           <section className="space-y-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Curated Theme Presets
+                Signature Themes
               </h3>
               <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                 <button
@@ -753,7 +753,7 @@ export function ThemeEditorModal() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {THEME_PRESETS.filter((p) =>
-                ['obsidian_gold', 'atkinson_accessible', 'warm_sand_light'].includes(p.id),
+                ['ivory_gold_editorial', 'maison_noir', 'minimal_light', 'minimal_dark', 'obsidian_gold', 'nexus_light'].includes(p.id),
               ).map((preset) => {
                 const selected = themeConfig.presetId === preset.id;
                 return (
@@ -819,7 +819,7 @@ export function ThemeEditorModal() {
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     {THEME_PRESETS.filter(
-                      (p) => !['obsidian_gold', 'atkinson_accessible', 'warm_sand_light'].includes(p.id),
+                      (p) => !['ivory_gold_editorial', 'maison_noir', 'minimal_light', 'minimal_dark', 'obsidian_gold', 'nexus_light'].includes(p.id),
                     ).map((preset) => {
                       const selected = themeConfig.presetId === preset.id;
                       return (
